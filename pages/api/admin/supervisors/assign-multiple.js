@@ -1,7 +1,11 @@
 // pages/api/admin/supervisors/assign-multiple.js
-// FINAL WORKING VERSION
+// FINAL WORKING VERSION (Includes Email Notifications)
 
 import { createClient } from '@supabase/supabase-js';
+import {
+  sendSupervisorAssignedToCandidateNotification,
+  sendCandidateAssignedToSupervisorNotification
+} from '../../../../utils/emailService';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -86,6 +90,23 @@ export default async function handler(req, res) {
     console.log('[Assign API] Processing candidates:', candidateIdList);
     console.log('[Assign API] Supervisors to assign:', cleanedSupervisorIds);
 
+    // ---- Pre-fetch names once for notifications ----
+    const { data: candidateRows } = await supabase
+      .from('candidate_profiles')
+      .select('id, email, full_name, phone')
+      .in('id', candidateIdList);
+
+    const candidateById = new Map();
+    for (const row of candidateRows || []) candidateById.set(row.id, row);
+
+    const { data: supervisorRows } = await supabase
+      .from('supervisor_profiles')
+      .select('id, email, full_name')
+      .in('id', cleanedSupervisorIds);
+
+    const supervisorById = new Map();
+    for (const row of supervisorRows || []) supervisorById.set(row.id, row);
+
     const results = [];
 
     for (const id of candidateIdList) {
@@ -131,6 +152,43 @@ export default async function handler(req, res) {
         if (updateError) {
           console.error('[Assign API] Update error:', updateError);
         }
+
+        // === Phase 7C: send notifications ===
+        try {
+          const candidate = candidateById.get(id);
+          const primarySup = supervisorById.get(primarySupervisor);
+          const supervisorNames = cleanedSupervisorIds
+            .map((sid) => supervisorById.get(sid)?.full_name || supervisorById.get(sid)?.email || sid)
+            .filter(Boolean);
+
+          // To candidate
+          if (candidate?.email) {
+            await sendSupervisorAssignedToCandidateNotification({
+              candidateEmail: candidate.email,
+              candidateName: candidate.full_name || candidate.email,
+              supervisorNames,
+              primarySupervisorName: primarySup?.full_name || primarySup?.email || null
+            });
+          }
+
+          // To each supervisor
+          for (const sid of cleanedSupervisorIds) {
+            const sup = supervisorById.get(sid);
+            if (!sup?.email) continue;
+            await sendCandidateAssignedToSupervisorNotification({
+              supervisorEmail: sup.email,
+              supervisorName: sup.full_name || sup.email,
+              candidateName: candidate?.full_name || candidate?.email || 'Candidate',
+              candidateEmail: candidate?.email || null,
+              candidatePhone: candidate?.phone || null,
+              isPrimary: sid === primarySupervisor
+            });
+          }
+        } catch (notifyErr) {
+          console.error('[Assign API] Notification error (non-fatal):', id, notifyErr.message);
+          console.error(notifyErr.stack);
+        }
+        // === end Phase 7C ===
 
         console.log('[Assign API] Success for candidate:', id);
         results.push({ candidateId: id, success: true });
