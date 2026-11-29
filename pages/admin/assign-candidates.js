@@ -1,13 +1,5 @@
 // pages/admin/assign-candidates.js
-// Phase 7A: fetches candidates + supervisors + assignments from a single
-// server-side endpoint. Prepares for RLS.
-//
-// Live page had a pre-existing bug: initialShowMulti was referenced before
-// declaration in fetchData(). This file fixes that bug as part of the
-// rewrite so the build is clean.
-//
-// Phase 7B: adds bulk unassign — select multiple candidates via checkboxes
-// and clear all their supervisor assignments in one action.
+// Fully integrated: Single assign, Bulk unassign (checkboxes), and Bulk assign by Email list.
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
@@ -43,6 +35,18 @@ function getReadableError(error) {
   return error.message || String(error) || "Something went wrong.";
 }
 
+// Flexible email parsing: splits on newline, comma, semicolon, or whitespace.
+function parseEmailList(raw) {
+  if (!raw) return [];
+  const tokens = String(raw)
+    .split(/[\s,;]+/)
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => t.length > 0);
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const valid = tokens.filter((t) => emailRegex.test(t));
+  return [...new Set(valid)];
+}
+
 export default function AssignCandidates() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -63,8 +67,16 @@ export default function AssignCandidates() {
   const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
   const [bulkUnassigning, setBulkUnassigning] = useState(false);
 
+  // Bulk assign by email state
+  const [showEmailPanel, setShowEmailPanel] = useState(false);
+  const [emailInput, setEmailInput] = useState("");
+  const [emailSupervisors, setEmailSupervisors] = useState([]);
+  const [emailProcessing, setEmailProcessing] = useState(false);
+  const [emailResult, setEmailResult] = useState(null);
+
   useEffect(() => {
     checkAdminAuth();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function checkAdminAuth() {
@@ -76,7 +88,6 @@ export default function AssignCandidates() {
       if (error) throw error;
 
       const activeSession = data?.session || null;
-
       if (!activeSession?.user) {
         if (typeof window !== "undefined") localStorage.removeItem("userSession");
         router.push("/login");
@@ -94,13 +105,11 @@ export default function AssignCandidates() {
       if (profileError && profileError.code !== "PGRST116") throw profileError;
 
       const resolvedRole = profile?.role || metadataRole;
-
       if (resolvedRole !== "admin") {
         setMessage({ type: "error", text: "Admin access is required." });
         router.push("/supervisor");
         return;
       }
-
       if (profile?.is_active === false) {
         setMessage({ type: "error", text: "This admin account is inactive." });
         await supabase.auth.signOut();
@@ -130,17 +139,14 @@ export default function AssignCandidates() {
         const { data: sessionData } = await supabase.auth.getSession();
         token = sessionData?.session?.access_token;
       }
+      if (!token) throw new Error("Not authenticated");
 
-      if (!token) {
-        throw new Error('Not authenticated');
-      }
-
-      const response = await fetch('/api/admin/assignments/data', {
-        method: 'GET',
+      const response = await fetch("/api/admin/assignments/data", {
+        method: "GET",
         headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        }
       });
 
       let payload;
@@ -161,21 +167,17 @@ export default function AssignCandidates() {
       setCandidates(candidateRows);
       setSupervisors(supervisorRows);
 
-      // Merge legacy supervisor_id with junction assignments
       const initialSelected = {};
       candidateRows.forEach((candidate) => {
         const multi = multipleAssignments[candidate.id] || [];
         const legacySupervisor = candidate.supervisor_id ? [candidate.supervisor_id] : [];
-        const allSupervisors = [...new Set([...multi, ...legacySupervisor])];
-        initialSelected[candidate.id] = allSupervisors;
+        initialSelected[candidate.id] = [...new Set([...multi, ...legacySupervisor])];
       });
       setSelectedSupervisors(initialSelected);
 
-      // Show multi-select mode by default if 2+ supervisors
       const initialShowMulti = {};
       candidateRows.forEach((candidate) => {
-        const hasMultiple = (initialSelected[candidate.id] || []).length > 1;
-        initialShowMulti[candidate.id] = hasMultiple;
+        initialShowMulti[candidate.id] = (initialSelected[candidate.id] || []).length > 1;
       });
       setShowMultiSelect(initialShowMulti);
     } catch (error) {
@@ -203,13 +205,11 @@ export default function AssignCandidates() {
 
     if (searchTerm.trim()) {
       const term = searchTerm.toLowerCase().trim();
-      filtered = filtered.filter((candidate) => {
-        return (
-          cleanText(candidate.full_name).toLowerCase().includes(term) ||
-          cleanText(candidate.email).toLowerCase().includes(term) ||
-          cleanText(candidate.phone).toLowerCase().includes(term)
-        );
-      });
+      filtered = filtered.filter((candidate) =>
+        cleanText(candidate.full_name).toLowerCase().includes(term) ||
+        cleanText(candidate.email).toLowerCase().includes(term) ||
+        cleanText(candidate.phone).toLowerCase().includes(term)
+      );
     }
 
     return filtered;
@@ -223,81 +223,59 @@ export default function AssignCandidates() {
   }
 
   function clearMessageAfterDelay() {
-    setTimeout(() => {
-      setMessage({ type: "", text: "" });
-    }, 4500);
+    setTimeout(() => setMessage({ type: "", text: "" }), 4500);
   }
 
   async function syncMultipleAssignments(candidateId, supervisorIds) {
     const { data: session } = await supabase.auth.getSession();
     const token = session?.session?.access_token;
-
-    if (!token) {
-      throw new Error('Not authenticated');
-    }
+    if (!token) throw new Error("Not authenticated");
 
     const uniqueSupervisorIds = [...new Set(supervisorIds)];
 
-    const response = await fetch('/api/admin/supervisors/assign-multiple', {
-      method: 'POST',
+    const response = await fetch("/api/admin/supervisors/assign-multiple", {
+      method: "POST",
       headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json'
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        candidateId,
-        supervisorIds: uniqueSupervisorIds
-      })
+      body: JSON.stringify({ candidateId, supervisorIds: uniqueSupervisorIds })
     });
 
     const result = await response.json();
-
     if (!response.ok) {
-      console.error('[API Error]', response.status, result);
+      console.error("[API Error]", response.status, result);
       throw new Error(result.error || `API returned ${response.status}`);
     }
-
     if (!result.success) {
       const detailedErrors = result.results
-        ?.filter(r => !r.success)
-        ?.map(r => `${r.candidateId || 'candidate'}: ${r.error || 'Unknown error'}`)
-        ?.join(' | ');
-
-      throw new Error(
-        detailedErrors ||
-        result.error ||
-        result.message ||
-        'Failed to assign supervisors'
-      );
+        ?.filter((r) => !r.success)
+        ?.map((r) => `${r.candidateId || "candidate"}: ${r.error || "Unknown error"}`)
+        ?.join(" | ");
+      throw new Error(detailedErrors || result.error || result.message || "Failed to assign supervisors");
     }
-
     if (result.results) {
-      const failed = result.results.filter(r => !r.success);
+      const failed = result.results.filter((r) => !r.success);
       if (failed.length > 0) {
         const detailedErrors = failed
-          .map(r => `${r.candidateId || 'candidate'}: ${r.error || 'Unknown error'}`)
-          .join(' | ');
+          .map((r) => `${r.candidateId || "candidate"}: ${r.error || "Unknown error"}`)
+          .join(" | ");
         throw new Error(`${failed.length} assignment(s) failed: ${detailedErrors}`);
       }
     }
-
     return result;
   }
 
   async function handleAssign(candidateId) {
     const supervisorIds = selectedSupervisors[candidateId] || [];
-
     if (supervisorIds.length === 0) {
       setMessage({ type: "error", text: "Please select at least one supervisor before assigning." });
       return;
     }
-
     try {
       setProcessingCandidate(candidateId);
       setMessage({ type: "", text: "" });
-
       await syncMultipleAssignments(candidateId, supervisorIds);
-
       setMessage({ type: "success", text: `Candidate assigned to ${supervisorIds.length} supervisor(s) successfully.` });
       await fetchData();
       clearMessageAfterDelay();
@@ -310,38 +288,25 @@ export default function AssignCandidates() {
   }
 
   async function handleClearAssignment(candidateId) {
-    const confirmed = window.confirm("Clear all supervisor assignments for this candidate?");
-    if (!confirmed) return;
-
+    if (!window.confirm("Clear all supervisor assignments for this candidate?")) return;
     try {
       setProcessingCandidate(candidateId);
       setMessage({ type: "", text: "" });
-
       const { data: session } = await supabase.auth.getSession();
       const token = session?.session?.access_token;
+      if (!token) throw new Error("Not authenticated");
 
-      if (!token) {
-        throw new Error('Not authenticated');
-      }
-
-      const response = await fetch('/api/admin/supervisors/clear-assignments', {
-        method: 'POST',
+      const response = await fetch("/api/admin/supervisors/clear-assignments", {
+        method: "POST",
         headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
         },
         body: JSON.stringify({ candidateId })
       });
-
       const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || `API returned ${response.status}`);
-      }
-
-      if (!result.success) {
-        throw new Error(result.error || 'Failed to clear assignments');
-      }
+      if (!response.ok) throw new Error(result.error || `API returned ${response.status}`);
+      if (!result.success) throw new Error(result.error || "Failed to clear assignments");
 
       setMessage({ type: "success", text: "All supervisor assignments cleared." });
       await fetchData();
@@ -356,68 +321,51 @@ export default function AssignCandidates() {
 
   async function handleBulkAssign() {
     const unassigned = getUnassignedCandidates();
-
     if (unassigned.length === 0) {
       setMessage({ type: "error", text: "No unassigned candidates found." });
       return;
     }
-
     if (!selectedBulkSupervisors || selectedBulkSupervisors.length === 0) {
       setMessage({ type: "error", text: "Please select at least one supervisor for bulk assignment." });
       return;
     }
 
     const uniqueBulkSupervisors = [...new Set(selectedBulkSupervisors)];
+    const supervisorNames = uniqueBulkSupervisors
+      .map((id) => {
+        const sup = supervisors.find((s) => s.id === id);
+        return sup?.full_name || sup?.email || id;
+      })
+      .join(", ");
 
-    const supervisorNames = uniqueBulkSupervisors.map(id => {
-      const sup = supervisors.find(s => s.id === id);
-      return sup?.full_name || sup?.email || id;
-    }).join(', ');
-
-    const confirmed = window.confirm(
-      "Assign " + unassigned.length + " unassigned candidate(s) to " + supervisorNames + "?"
-    );
-
-    if (!confirmed) return;
+    if (!window.confirm("Assign " + unassigned.length + " unassigned candidate(s) to " + supervisorNames + "?")) return;
 
     try {
       setBulkProcessing(true);
       setMessage({ type: "", text: "" });
-
       const { data: session } = await supabase.auth.getSession();
       const token = session?.session?.access_token;
+      if (!token) throw new Error("Not authenticated");
 
-      if (!token) {
-        throw new Error('Not authenticated');
-      }
+      const candidateIds = unassigned.map((c) => c.id);
 
-      const candidateIds = unassigned.map(c => c.id);
-
-      const response = await fetch('/api/admin/supervisors/assign-multiple', {
-        method: 'POST',
+      const response = await fetch("/api/admin/supervisors/assign-multiple", {
+        method: "POST",
         headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
         },
-        body: JSON.stringify({
-          candidateIds,
-          supervisorIds: uniqueBulkSupervisors,
-          isBulk: true
-        })
+        body: JSON.stringify({ candidateIds, supervisorIds: uniqueBulkSupervisors, isBulk: true })
       });
 
       const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || `API returned ${response.status}`);
-      }
-
+      if (!response.ok) throw new Error(result.error || `API returned ${response.status}`);
       if (!result.success) {
         const detailedErrors = result.results
-          ?.filter(r => !r.success)
-          ?.map(r => `${r.candidateId || 'candidate'}: ${r.error || 'Unknown error'}`)
-          ?.join(' | ');
-        throw new Error(detailedErrors || result.error || 'Failed to assign supervisors');
+          ?.filter((r) => !r.success)
+          ?.map((r) => `${r.candidateId || "candidate"}: ${r.error || "Unknown error"}`)
+          ?.join(" | ");
+        throw new Error(detailedErrors || result.error || "Failed to assign supervisors");
       }
 
       setSelectedBulkSupervisors([]);
@@ -437,32 +385,21 @@ export default function AssignCandidates() {
       setMessage({ type: "error", text: "No candidates selected." });
       return;
     }
-
-    // Only candidates that actually have assignments
     const assignedSelected = selectedCandidateIds.filter((id) => {
       const candidate = candidates.find((c) => c.id === id);
       if (!candidate) return false;
       const multi = selectedSupervisors[id] || [];
       return candidate.supervisor_id || multi.length > 0;
     });
-
     if (assignedSelected.length === 0) {
-      setMessage({
-        type: "error",
-        text: "None of the selected candidates have supervisor assignments to clear."
-      });
+      setMessage({ type: "error", text: "None of the selected candidates have supervisor assignments to clear." });
       return;
     }
-
-    const confirmed = window.confirm(
-      `Clear ALL supervisor assignments for ${assignedSelected.length} candidate(s)? This cannot be undone.`
-    );
-    if (!confirmed) return;
+    if (!window.confirm(`Clear ALL supervisor assignments for ${assignedSelected.length} candidate(s)? This cannot be undone.`)) return;
 
     try {
       setBulkUnassigning(true);
       setMessage({ type: "", text: "" });
-
       const { data: session } = await supabase.auth.getSession();
       const token = session?.session?.access_token;
       if (!token) throw new Error("Not authenticated");
@@ -473,15 +410,11 @@ export default function AssignCandidates() {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json"
         },
-        // batch mode: candidateIds array (mirrors assign-multiple)
         body: JSON.stringify({ candidateIds: assignedSelected })
       });
 
       const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || `API returned ${response.status}`);
-      }
+      if (!response.ok) throw new Error(result.error || `API returned ${response.status}`);
       if (!result.success) {
         const detailedErrors = result.results
           ?.filter((r) => !r.success)
@@ -489,8 +422,6 @@ export default function AssignCandidates() {
           ?.join(" | ");
         throw new Error(detailedErrors || result.error || "Failed to clear assignments");
       }
-
-      // surface partial failures if the endpoint returns per-candidate results
       if (Array.isArray(result.results)) {
         const failed = result.results.filter((r) => !r.success);
         if (failed.length > 0) {
@@ -501,55 +432,150 @@ export default function AssignCandidates() {
         }
       }
 
-      setMessage({
-        type: "success",
-        text: `Cleared assignments for ${assignedSelected.length} candidate(s).`
-      });
+      setMessage({ type: "success", text: `Cleared assignments for ${assignedSelected.length} candidate(s).` });
       setSelectedCandidateIds([]);
       await fetchData();
       clearMessageAfterDelay();
     } catch (error) {
       console.error("Bulk unassign error:", error);
-      setMessage({
-        type: "error",
-        text: "Failed to bulk unassign: " + getReadableError(error)
-      });
+      setMessage({ type: "error", text: "Failed to bulk unassign: " + getReadableError(error) });
     } finally {
       setBulkUnassigning(false);
     }
   }
 
-  const toggleMultiSelect = (candidateId) => {
-    setShowMultiSelect(prev => {
-      const newState = !prev[candidateId];
+  // ---- Bulk assign by email list ----
+  async function handleEmailBulkAssign() {
+    const emails = parseEmailList(emailInput);
+    if (emails.length === 0) {
+      setMessage({ type: "error", text: "No valid email addresses found in the list." });
+      return;
+    }
+    if (!emailSupervisors || emailSupervisors.length === 0) {
+      setMessage({ type: "error", text: "Please select at least one supervisor for email bulk assignment." });
+      return;
+    }
 
+    const uniqueSupervisors = [...new Set(emailSupervisors)];
+
+    try {
+      setEmailProcessing(true);
+      setEmailResult(null);
+      setMessage({ type: "", text: "" });
+
+      const { data: session } = await supabase.auth.getSession();
+      const token = session?.session?.access_token;
+      if (!token) throw new Error("Not authenticated");
+
+      // Step 1: resolve emails to existing candidate IDs
+      const resolveResp = await fetch("/api/admin/candidates/resolve-emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ emails })
+      });
+      const resolveData = await resolveResp.json();
+      if (!resolveResp.ok || !resolveData.success) {
+        throw new Error(resolveData.error || `Resolve failed (HTTP ${resolveResp.status})`);
+      }
+
+      const found = Array.isArray(resolveData.found) ? resolveData.found : [];
+      const notFound = Array.isArray(resolveData.notFound) ? resolveData.notFound : [];
+
+      if (found.length === 0) {
+        setEmailResult({ found: [], notFound, failed: [], assignedCount: 0 });
+        setMessage({
+          type: "error",
+          text: `None of the ${emails.length} email(s) matched a registered candidate.`
+        });
+        return;
+      }
+
+      const confirmMsg =
+        `Assign ${found.length} registered candidate(s) to ${uniqueSupervisors.length} supervisor(s)?` +
+        (notFound.length > 0 ? `\n${notFound.length} email(s) will be skipped (not registered).` : "");
+      if (!window.confirm(confirmMsg)) {
+        setEmailProcessing(false);
+        return;
+      }
+
+      // Step 2: assign via the SAME endpoint the per-row Assign uses.
+      const candidateIds = found.map((f) => f.candidateId);
+      const assignResp = await fetch("/api/admin/supervisors/assign-multiple", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ candidateIds, supervisorIds: uniqueSupervisors, isBulk: true })
+      });
+      const assignData = await assignResp.json();
+
+      let failed = [];
+      if (!assignResp.ok) throw new Error(assignData.error || `Assign failed (HTTP ${assignResp.status})`);
+      if (Array.isArray(assignData.results)) {
+        failed = assignData.results.filter((r) => !r.success);
+      } else if (!assignData.success) {
+        throw new Error(assignData.error || "Failed to assign supervisors");
+      }
+
+      const assignedCount = candidateIds.length - failed.length;
+      setEmailResult({ found, notFound, failed, assignedCount });
+
+      if (failed.length === 0 && notFound.length === 0) {
+        setMessage({
+          type: "success",
+          text: `Assigned ${assignedCount} candidate(s) to ${uniqueSupervisors.length} supervisor(s). Notifications triggered via assign-multiple.`
+        });
+        setEmailInput("");
+        setEmailSupervisors([]);
+      } else {
+        setMessage({
+          type: "success",
+          text: `Assigned ${assignedCount} candidate(s). ${notFound.length} email(s) not registered, ${failed.length} assignment(s) failed. See details.`
+        });
+      }
+
+      await fetchData();
+      clearMessageAfterDelay();
+    } catch (error) {
+      console.error("Email bulk assign error:", error);
+      setMessage({ type: "error", text: "Email bulk assign failed: " + getReadableError(error) });
+    } finally {
+      setEmailProcessing(false);
+    }
+  }
+
+  const toggleMultiSelect = (candidateId) => {
+    setShowMultiSelect((prev) => {
+      const newState = !prev[candidateId];
       if (!newState) {
         const current = selectedSupervisors[candidateId] || [];
         if (current.length > 1) {
-          setSelectedSupervisors(prevSelected => ({
+          setSelectedSupervisors((prevSelected) => ({
             ...prevSelected,
             [candidateId]: current.slice(0, 1)
           }));
         }
       }
-
       return { ...prev, [candidateId]: newState };
     });
   };
 
   const handleSupervisorToggle = (candidateId, supervisorId) => {
-    setSelectedSupervisors(prev => {
+    setSelectedSupervisors((prev) => {
       const current = prev[candidateId] || [];
       if (current.includes(supervisorId)) {
-        return { ...prev, [candidateId]: current.filter(id => id !== supervisorId) };
-      } else {
-        return { ...prev, [candidateId]: [...current, supervisorId] };
+        return { ...prev, [candidateId]: current.filter((id) => id !== supervisorId) };
       }
+      return { ...prev, [candidateId]: [...current, supervisorId] };
     });
   };
 
   const handleSingleSelectChange = (candidateId, supervisorId) => {
-    setSelectedSupervisors(prev => ({
+    setSelectedSupervisors((prev) => ({
       ...prev,
       [candidateId]: supervisorId ? [supervisorId] : []
     }));
@@ -557,18 +583,13 @@ export default function AssignCandidates() {
 
   const toggleCandidateSelection = (candidateId) => {
     setSelectedCandidateIds((prev) =>
-      prev.includes(candidateId)
-        ? prev.filter((id) => id !== candidateId)
-        : [...prev, candidateId]
+      prev.includes(candidateId) ? prev.filter((id) => id !== candidateId) : [...prev, candidateId]
     );
   };
 
   const toggleSelectAllVisible = (visibleList, checked) => {
     if (checked) {
-      // union of currently selected + all visible
-      setSelectedCandidateIds((prev) => [
-        ...new Set([...prev, ...visibleList.map((c) => c.id)])
-      ]);
+      setSelectedCandidateIds((prev) => [...new Set([...prev, ...visibleList.map((c) => c.id)])]);
     } else {
       const visibleIds = new Set(visibleList.map((c) => c.id));
       setSelectedCandidateIds((prev) => prev.filter((id) => !visibleIds.has(id)));
@@ -576,25 +597,21 @@ export default function AssignCandidates() {
   };
 
   const visibleCandidates = filteredCandidates();
+  const parsedEmails = parseEmailList(emailInput);
 
-  const assignedCount = candidates.filter((candidate) => {
-    const multi = selectedSupervisors[candidate.id] || [];
-    return candidate.supervisor_id || multi.length > 0;
+  const assignedCount = candidates.filter((c) => {
+    const multi = selectedSupervisors[c.id] || [];
+    return c.supervisor_id || multi.length > 0;
   }).length;
-  const unassignedCount = candidates.filter((candidate) => {
-    const multi = selectedSupervisors[candidate.id] || [];
-    return !candidate.supervisor_id && multi.length === 0;
+  const unassignedCount = candidates.filter((c) => {
+    const multi = selectedSupervisors[c.id] || [];
+    return !c.supervisor_id && multi.length === 0;
   }).length;
 
-  // Selection derivation for header checkbox
   const visibleIds = visibleCandidates.map((c) => c.id);
-  const visibleSelectedCount = visibleIds.filter((id) =>
-    selectedCandidateIds.includes(id)
-  ).length;
-  const allVisibleSelected =
-    visibleIds.length > 0 && visibleSelectedCount === visibleIds.length;
-  const someVisibleSelected =
-    visibleSelectedCount > 0 && visibleSelectedCount < visibleIds.length;
+  const visibleSelectedCount = visibleIds.filter((id) => selectedCandidateIds.includes(id)).length;
+  const allVisibleSelected = visibleIds.length > 0 && visibleSelectedCount === visibleIds.length;
+  const someVisibleSelected = visibleSelectedCount > 0 && visibleSelectedCount < visibleIds.length;
 
   if (checkingAuth) {
     return (
@@ -677,7 +694,102 @@ export default function AssignCandidates() {
               ))}
             </select>
           </div>
+
+          <button
+            onClick={() => setShowEmailPanel((v) => !v)}
+            style={styles.emailToggleButton}
+          >
+            {showEmailPanel ? "Hide Email Bulk Assign" : "📧 Bulk Assign by Email List"}
+          </button>
         </div>
+
+        {showEmailPanel && (
+          <div style={styles.emailPanel}>
+            <div style={styles.emailPanelHeader}>
+              <h3 style={styles.emailPanelTitle}>Bulk Assign by Email List</h3>
+              <p style={styles.emailPanelHint}>
+                Paste emails of registered candidates, separated by newlines, commas, or semicolons.
+                Duplicates are removed automatically. Emails that aren't registered are skipped and listed below.
+              </p>
+            </div>
+
+            <textarea
+              value={emailInput}
+              onChange={(e) => setEmailInput(e.target.value)}
+              placeholder={"alice@example.com\nbob@example.com\ncharlie@example.com"}
+              style={styles.emailTextarea}
+              rows={7}
+            />
+
+            <div style={styles.emailCountRow}>
+              <span style={styles.emailCountText}>
+                {parsedEmails.length} valid email(s) detected
+              </span>
+              {parsedEmails.length > 0 && (
+                <button onClick={() => setEmailInput("")} style={styles.multiToggleButton}>Clear</button>
+              )}
+            </div>
+
+            <div style={styles.emailSupervisorBlock}>
+              <label style={styles.emailSupervisorLabel}>Assign to supervisor(s):</label>
+              <select
+                multiple
+                value={emailSupervisors}
+                onChange={(event) => {
+                  const options = event.target.options;
+                  const values = [];
+                  for (let i = 0; i < options.length; i++) {
+                    if (options[i].selected) values.push(options[i].value);
+                  }
+                  setEmailSupervisors(values);
+                }}
+                style={styles.emailSupervisorSelect}
+              >
+                {supervisors.map((sup) => (
+                  <option key={sup.id} value={sup.id}>
+                    {sup.full_name || sup.email} {sup.role === "admin" ? "(Admin)" : ""}
+                  </option>
+                ))}
+              </select>
+              <span style={styles.multiSelectHint}>Hold Ctrl/Cmd to select multiple</span>
+            </div>
+
+            <div style={styles.emailActionRow}>
+              <button
+                onClick={handleEmailBulkAssign}
+                disabled={emailProcessing || parsedEmails.length === 0 || emailSupervisors.length === 0}
+                style={{
+                  ...styles.bulkButton,
+                  opacity: (emailProcessing || parsedEmails.length === 0 || emailSupervisors.length === 0) ? 0.5 : 1,
+                  cursor: (emailProcessing || parsedEmails.length === 0 || emailSupervisors.length === 0) ? "not-allowed" : "pointer",
+                  padding: "12px 24px",
+                  fontSize: "15px"
+                }}
+              >
+                {emailProcessing ? "Processing..." : `Assign ${parsedEmails.length} Candidate(s)`}
+              </button>
+            </div>
+
+            {emailResult && (
+              <div style={styles.emailResultBlock}>
+                <h4 style={styles.emailResultTitle}>Bulk Assign Summary</h4>
+                <ul style={styles.emailResultList}>
+                  <li><strong>Assigned:</strong> {emailResult.assignedCount}</li>
+                  {emailResult.notFound.length > 0 && (
+                    <li style={{ color: "#b91c1c" }}>
+                      <strong>Not registered:</strong> {emailResult.notFound.join(", ")}
+                    </li>
+                  )}
+                  {emailResult.failed.length > 0 && (
+                    <li style={{ color: "#b91c1c" }}>
+                      <strong>Failed:</strong> {emailResult.failed.map(f => f.candidateId).join(", ")}
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
 
         <div style={styles.tableContainer}>
           {loading ? (
@@ -959,6 +1071,23 @@ const styles = {
   searchInput: { width: "100%", padding: "11px 16px", border: "2px solid #e2e8f0", borderRadius: "8px", fontSize: "14px", outline: "none", boxSizing: "border-box" },
   filterGroup: { flex: 1, minWidth: "220px" },
   filterSelect: { width: "100%", padding: "11px 16px", border: "2px solid #e2e8f0", borderRadius: "8px", fontSize: "14px", background: "white", cursor: "pointer", boxSizing: "border-box" },
+  emailToggleButton: { padding: "11px 20px", background: "#0a1929", color: "white", border: "none", borderRadius: "8px", fontSize: "14px", fontWeight: 700, cursor: "pointer", height: "44px", whiteSpace: "nowrap" },
+  
+  emailPanel: { background: "white", padding: "24px", borderRadius: "12px", boxShadow: "0 4px 12px rgba(0,0,0,0.08)", marginBottom: "20px", display: "flex", flexDirection: "column", gap: "16px" },
+  emailPanelHeader: { marginBottom: "8px" },
+  emailPanelTitle: { margin: "0 0 8px", color: "#0a1929", fontSize: "18px", fontWeight: 800 },
+  emailPanelHint: { margin: 0, color: "#667085", fontSize: "13px", lineHeight: 1.5 },
+  emailTextarea: { width: "100%", padding: "12px", border: "2px solid #e2e8f0", borderRadius: "8px", fontSize: "14px", fontFamily: "monospace", outline: "none", boxSizing: "border-box", resize: "vertical" },
+  emailCountRow: { display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", padding: "10px 16px", borderRadius: "8px", border: "1px solid #e2e8f0" },
+  emailCountText: { fontWeight: 700, color: "#1565c0", fontSize: "14px" },
+  emailSupervisorBlock: { display: "flex", flexDirection: "column", gap: "8px" },
+  emailSupervisorLabel: { fontWeight: 700, color: "#0a1929", fontSize: "14px" },
+  emailSupervisorSelect: { padding: "8px", border: "2px solid #e2e8f0", borderRadius: "8px", fontSize: "14px", background: "white", height: "120px" },
+  emailActionRow: { display: "flex", justifyContent: "flex-end", marginTop: "8px" },
+  emailResultBlock: { background: "#f0fdf4", border: "1px solid #bbf7d0", padding: "16px", borderRadius: "8px", marginTop: "16px" },
+  emailResultTitle: { margin: "0 0 12px", color: "#166534", fontSize: "16px", fontWeight: 800 },
+  emailResultList: { margin: 0, paddingLeft: "20px", fontSize: "14px", color: "#14532d", display: "flex", flexDirection: "column", gap: "6px" },
+  
   bulkActions: { background: "#f0f9f0", padding: "15px 20px", borderRadius: "10px", marginBottom: "20px", display: "flex", gap: "15px", alignItems: "center", flexWrap: "wrap", border: "1px solid #c6f6d5" },
   bulkLabel: { fontWeight: 800, color: "#0a5c2e" },
   bulkMultiSelect: { display: "flex", flexDirection: "column", gap: "4px" },
