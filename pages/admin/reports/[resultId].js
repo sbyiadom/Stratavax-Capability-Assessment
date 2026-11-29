@@ -1,19 +1,4 @@
 // pages/admin/reports/[resultId].js - COMPLETE FIXED FILE
-// FIX: Properly extracts and passes behavioral matrix to NationalServiceReport
-// Phase 6: Passes competencySummary from the API response into StratavaxReport
-// Phase 7A: Removed client-side supervisor_profiles read. Role gating comes
-//   from useRequireAuth (user_metadata) for UX routing, and the server
-//   endpoint /api/assessment-report/[resultId] for actual authorization.
-// Phase 7L (2026-10-02): Risk level resolution delegated to
-//   utils/resolveRiskLevel — no hardcoded 'Medium' fallback anywhere.
-// Phase 8 (2026-10-03): safeNumber/roundScore now delegate to
-//   utils/scoring (toNumber/roundNumber). No behaviour change.
-// Phase 8.1 (2026-10-07): extractBehavioralMatrix now reads the
-//   client-supplied session duration from report_data.proctoring instead
-//   of computing "now - completedAt". The old approach showed inflated
-//   time (or 00:00:00) when the report was viewed hours or days after
-//   completion, and disagreed with the supervisor report.
-
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { supabase } from '../../../supabase/client';
@@ -26,9 +11,6 @@ import { roundNumber, toNumber } from '../../../utils/scoring';
 
 const NATIONAL_SERVICE_ASSESSMENT_ID = 'bdb9d46e-9fac-4d00-8478-1f649e7ac600';
 
-// ============================================================
-// SCORE / REPORT DATA HELPERS
-// ============================================================
 function safeNumber(value, fallback = 0) {
   return toNumber(value, fallback);
 }
@@ -47,11 +29,7 @@ function formatTime(seconds) {
 
 function getReportDataObject(rawReportData) {
   if (!rawReportData) return {};
-
-  if (typeof rawReportData === 'object') {
-    return rawReportData;
-  }
-
+  if (typeof rawReportData === 'object') return rawReportData;
   if (typeof rawReportData === 'string') {
     try {
       const parsed = JSON.parse(rawReportData);
@@ -61,52 +39,21 @@ function getReportDataObject(rawReportData) {
       return {};
     }
   }
-
   return {};
 }
 
-// ============================================================
-// 🟢 BEHAVIORAL MATRIX EXTRACTOR (Phase 8.1 fix)
-//
-// Reads the client-supplied session duration from
-// report_data.proctoring. The submit handler stored the actual
-// seconds elapsed during the assessment, which does not depend on
-// when this report is viewed. The old implementation computed
-// "now - completedAt", which grew unbounded over time and disagreed
-// with the supervisor report view.
-// ============================================================
 function extractBehavioralMatrix(reportData) {
   if (!reportData) return null;
-
-  const proctoring = reportData.proctoring ||
-                     reportData.behavioral ||
-                     reportData.behavioralMatrix ||
-                     {};
-
+  const proctoring = reportData.proctoring || reportData.behavioral || reportData.behavioralMatrix || {};
   if (Object.keys(proctoring).length === 0) return null;
 
-  // Prefer the client-supplied session duration. It is a fixed value
-  // captured at submit time.
   const totalSeconds = Number(proctoring.totalTime) || 0;
+  const totalTimeFormatted = proctoring.totalTimeFormatted || proctoring.durationFormatted || (totalSeconds > 0 ? formatTime(totalSeconds) : '00:00:00');
+  const totalQuestions = Number(reportData.totalQuestions) || Number(reportData.totalMax) || 0;
+  const avgSeconds = totalQuestions > 0 ? Math.round(totalSeconds / totalQuestions) : 0;
+  const avgTimePerQuestion = typeof proctoring.avgTimePerQuestion === 'string' ? proctoring.avgTimePerQuestion : (avgSeconds > 0 ? `${avgSeconds}s` : '0s');
 
-  const totalTimeFormatted =
-    proctoring.totalTimeFormatted ||
-    proctoring.durationFormatted ||
-    (totalSeconds > 0 ? formatTime(totalSeconds) : '00:00:00');
-
-  // Average time per question — prefer the string the client already
-  // formatted (e.g. "48s" or "1m 12s"). Fall back to a computed value.
-  const totalQuestions = Number(reportData.totalQuestions) ||
-                         Number(reportData.totalMax) ||
-                         0;
-  const avgSeconds = totalQuestions > 0
-    ? Math.round(totalSeconds / totalQuestions)
-    : 0;
-  const avgTimePerQuestion = typeof proctoring.avgTimePerQuestion === 'string'
-    ? proctoring.avgTimePerQuestion
-    : (avgSeconds > 0 ? `${avgSeconds}s` : '0s');
-
-  const matrix = {
+  return {
     totalTime: totalTimeFormatted,
     avgTimePerQuestion,
     answerChanges: proctoring.answerChanges || proctoring.answer_changes || 0,
@@ -124,8 +71,6 @@ function extractBehavioralMatrix(reportData) {
       answerChanges: proctoring.answerChanges || proctoring.answer_changes || 0
     }
   };
-
-  return matrix;
 }
 
 function getAuthoritativeNationalServiceScores(data, result, report) {
@@ -134,60 +79,18 @@ function getAuthoritativeNationalServiceScores(data, result, report) {
   const parsedDimensions = parsedReportData?.dimensions || {};
   const parsedScores = parsedReportData?.scores || {};
 
-  const workplaceReadiness = roundScore(
-    parsedDimensions.workplaceReadiness ??
-    parsedScores.workplace ??
-    reportDimensions.workplaceReadiness ??
-    report?.workplaceReadiness ??
-    report?.workplace_readiness ??
-    data?.workplaceReadiness ??
-    result?.workplace_readiness ??
-    0
-  );
+  const workplaceReadiness = roundScore(parsedDimensions.workplaceReadiness ?? parsedScores.workplace ?? reportDimensions.workplaceReadiness ?? report?.workplaceReadiness ?? report?.workplace_readiness ?? data?.workplaceReadiness ?? result?.workplace_readiness ?? 0);
+  const intellectualCapability = roundScore(parsedDimensions.intellectualCapability ?? parsedScores.intellectual ?? reportDimensions.intellectualCapability ?? report?.intellectualCapability ?? report?.intellectual_capability ?? data?.intellectualCapability ?? result?.intellectual_capability ?? 0);
+  const overallScore = roundScore(parsedDimensions.overallScore ?? parsedScores.overall ?? parsedReportData?.overallScore ?? reportDimensions.overallScore ?? report?.overallScore ?? report?.percentage_score ?? report?.score ?? data?.overallScore ?? result?.percentage_score ?? 0);
 
-  const intellectualCapability = roundScore(
-    parsedDimensions.intellectualCapability ??
-    parsedScores.intellectual ??
-    reportDimensions.intellectualCapability ??
-    report?.intellectualCapability ??
-    report?.intellectual_capability ??
-    data?.intellectualCapability ??
-    result?.intellectual_capability ??
-    0
-  );
-
-  const overallScore = roundScore(
-    parsedDimensions.overallScore ??
-    parsedScores.overall ??
-    parsedReportData?.overallScore ??
-    reportDimensions.overallScore ??
-    report?.overallScore ??
-    report?.percentage_score ??
-    report?.score ??
-    data?.overallScore ??
-    result?.percentage_score ??
-    0
-  );
-
-  return {
-    workplaceReadiness,
-    intellectualCapability,
-    overallScore,
-    parsedReportData
-  };
+  return { workplaceReadiness, intellectualCapability, overallScore, parsedReportData };
 }
 
 function getCandidateInfo(data, result, report) {
   const profile = result?.candidate_profiles || {};
   const existingInfo = report?.candidateInfo || {};
-
   return {
-    fullName:
-      profile?.full_name ||
-      existingInfo?.fullName ||
-      data?.candidateName ||
-      result?.candidate_name ||
-      'Candidate',
+    fullName: profile?.full_name || existingInfo?.fullName || data?.candidateName || result?.candidate_name || 'Candidate',
     email: profile?.email || existingInfo?.email || '',
     university: profile?.university || existingInfo?.university || data?.university || 'N/A',
     programme: profile?.programme || existingInfo?.programme || data?.programme || 'N/A',
@@ -200,12 +103,7 @@ function getCandidateInfo(data, result, report) {
 function getCategoryScores(data, result, report) {
   if (Array.isArray(data?.categoryScores) && data.categoryScores.length > 0) return data.categoryScores;
   if (Array.isArray(data?.category_scores) && data.category_scores.length > 0) return data.category_scores;
-  if (Array.isArray(data?.workplaceSubCategories) || Array.isArray(data?.intellectualSubCategories)) {
-    return [
-      ...(data.workplaceSubCategories || []),
-      ...(data.intellectualSubCategories || [])
-    ];
-  }
+  if (Array.isArray(data?.workplaceSubCategories) || Array.isArray(data?.intellectualSubCategories)) return [...(data.workplaceSubCategories || []), ...(data.intellectualSubCategories || [])];
   if (Array.isArray(result?.category_scores) && result.category_scores.length > 0) return result.category_scores;
   if (Array.isArray(report?.category_scores) && report.category_scores.length > 0) return report.category_scores;
   if (Array.isArray(report?.categoryScores) && report.categoryScores.length > 0) return report.categoryScores;
@@ -213,29 +111,15 @@ function getCategoryScores(data, result, report) {
   return [];
 }
 
-// ============================================================
-// AUTH HELPER — Phase 7A
-// ============================================================
 async function getValidAdminSession() {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-
-  if (sessionError || !sessionData?.session) {
-    return { session: null, error: 'No valid session. Please sign in again.' };
-  }
-
+  if (sessionError || !sessionData?.session) return { session: null, error: 'No valid session. Please sign in again.' };
   const session = sessionData.session;
   const token = session.access_token;
-
-  if (!token) {
-    return { session: null, error: 'No valid access token. Please sign in again.' };
-  }
-
+  if (!token) return { session: null, error: 'No valid access token. Please sign in again.' };
   return { session, error: null };
 }
 
-// ============================================================
-// MAIN COMPONENT
-// ============================================================
 export default function AdminReportView() {
   const router = useRouter();
   const { resultId } = router.query;
@@ -257,7 +141,6 @@ export default function AdminReportView() {
         setError(null);
 
         const { session: validSession, error: authError } = await getValidAdminSession();
-
         if (authError || !validSession) {
           setError(authError || 'Authentication failed');
           setLoading(false);
@@ -266,7 +149,6 @@ export default function AdminReportView() {
         }
 
         const token = validSession.access_token;
-
         if (!token) {
           setError('Unauthorized: No valid access token found. Please sign in again.');
           setLoading(false);
@@ -276,10 +158,7 @@ export default function AdminReportView() {
 
         const response = await fetch(`/api/assessment-report/${resultId}`, {
           method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         });
 
         let data;
@@ -290,15 +169,9 @@ export default function AdminReportView() {
         }
 
         if (!response.ok || !data.success) {
-          if (response.status === 401) {
-            throw new Error(data?.error || 'Your session is invalid or has expired. Please sign in again.');
-          }
-          if (response.status === 403) {
-            throw new Error(data?.error || 'You do not have permission to view this report.');
-          }
-          if (response.status === 404) {
-            throw new Error(data?.error || 'The requested assessment report could not be found.');
-          }
+          if (response.status === 401) throw new Error(data?.error || 'Your session is invalid or has expired. Please sign in again.');
+          if (response.status === 403) throw new Error(data?.error || 'You do not have permission to view this report.');
+          if (response.status === 404) throw new Error(data?.error || 'The requested assessment report could not be found.');
           throw new Error(data?.error || `Failed to load report. HTTP status: ${response.status}`);
         }
 
@@ -332,12 +205,10 @@ export default function AdminReportView() {
         const candidateInfo = getCandidateInfo(data, result, report);
         const candidateName = candidateInfo.fullName || 'Candidate';
         const categoryScores = getCategoryScores(data, result, report);
-
         const matrix = extractBehavioralMatrix(parsedResultReportData || report);
 
         if (isNS) {
           const authoritativeScores = getAuthoritativeNationalServiceScores(data, result, report);
-
           report = {
             ...report,
             reportType: 'national_service',
@@ -348,19 +219,8 @@ export default function AdminReportView() {
             categoryBreakdown: categoryScores,
             workplaceSubCategories: data.workplaceSubCategories || report.workplaceSubCategories || [],
             intellectualSubCategories: data.intellectualSubCategories || report.intellectualSubCategories || [],
-            dimensions: {
-              ...(report.dimensions || {}),
-              workplaceReadiness: authoritativeScores.workplaceReadiness,
-              intellectualCapability: authoritativeScores.intellectualCapability,
-              overallScore: authoritativeScores.overallScore
-            },
-            scores: {
-              ...(report.scores || {}),
-              workplace: authoritativeScores.workplaceReadiness,
-              intellectual: authoritativeScores.intellectualCapability,
-              overall: authoritativeScores.overallScore,
-              recommendation: report.scores?.recommendation || report.recommendation || data.recommendation || result.recommendation || 'Not Recommended'
-            },
+            dimensions: { ...(report.dimensions || {}), workplaceReadiness: authoritativeScores.workplaceReadiness, intellectualCapability: authoritativeScores.intellectualCapability, overallScore: authoritativeScores.overallScore },
+            scores: { ...(report.scores || {}), workplace: authoritativeScores.workplaceReadiness, intellectual: authoritativeScores.intellectualCapability, overall: authoritativeScores.overallScore, recommendation: report.scores?.recommendation || report.recommendation || data.recommendation || result.recommendation || 'Not Recommended' },
             workplaceReadiness: authoritativeScores.workplaceReadiness,
             intellectualCapability: authoritativeScores.intellectualCapability,
             workplace_readiness: authoritativeScores.workplaceReadiness,
@@ -369,10 +229,7 @@ export default function AdminReportView() {
             percentage_score: authoritativeScores.overallScore,
             score: authoritativeScores.overallScore,
             recommendation: report.scores?.recommendation || report.recommendation || data.recommendation || result.recommendation || 'Not Recommended',
-            statistics: report.statistics || {
-              totalQuestions: result.total_questions || 0,
-              totalAnswered: result.answered_questions || 0
-            },
+            statistics: report.statistics || { totalQuestions: result.total_questions || 0, totalAnswered: result.answered_questions || 0 },
             proctoring: parsedResultReportData?.proctoring || report.proctoring || null,
             behavioralMatrix: matrix
           };
@@ -387,11 +244,7 @@ export default function AdminReportView() {
             overallScore: roundScore(result.percentage_score ?? report.overallScore ?? data.overallScore ?? 0),
             percentage_score: roundScore(result.percentage_score ?? report.percentage_score ?? data.percentage_score ?? 0),
             classification: result.classification || report.classification || data.classification || 'Standard Profile',
-            riskLevel: resolveRiskLevel(
-              result,
-              report,
-              parsedResultReportData?.proctoring || data?.proctoringData
-            ),
+            riskLevel: resolveRiskLevel(result, report, parsedResultReportData?.proctoring || data?.proctoringData),
             strengths: result.strengths || report.strengths || data.strengths || [],
             weaknesses: result.weaknesses || report.weaknesses || report.developmentAreas || data.weaknesses || [],
             recommendations: result.recommendations || report.recommendations || data.recommendations || [],
@@ -402,13 +255,7 @@ export default function AdminReportView() {
           };
         }
 
-        setReportData({
-          ...data,
-          report,
-          result,
-          candidateName,
-          behavioralMatrix: matrix
-        });
+        setReportData({ ...data, report, result, candidateName, behavioralMatrix: matrix });
         setIsNationalService(isNS);
         setBehavioralMatrix(matrix);
         setLoading(false);
@@ -425,9 +272,7 @@ export default function AdminReportView() {
     fetchReport();
   }, [resultId, session, router]);
 
-  const handleBack = () => {
-    router.push('/admin/reports');
-  };
+  const handleBack = () => router.push('/admin/reports');
 
   if (authLoading || loading) {
     return (
@@ -443,17 +288,14 @@ export default function AdminReportView() {
   if (error) {
     return (
       <AppLayout background="/images/admin-bg.jpg">
-        <div style={styles.errorContainer}>
-          <div style={styles.errorIcon}>⚠️</div>
-          <h2>Access Denied</h2>
-          <p style={styles.errorMessage}>{error}</p>
-          <button onClick={handleBack} style={styles.errorButton}>Go Back</button>
-          <button
-            onClick={() => router.push('/login')}
-            style={{ ...styles.errorButton, ...styles.secondaryButton }}
-          >
-            Sign In Again
-          </button>
+        <div style={{ padding: "24px" }}>
+          <div style={styles.errorContainer}>
+            <div style={styles.errorIcon}>⚠️</div>
+            <h2>Access Denied</h2>
+            <p style={styles.errorMessage}>{error}</p>
+            <button onClick={handleBack} style={styles.errorButton}>Go Back</button>
+            <button onClick={() => router.push('/login')} style={{ ...styles.errorButton, ...styles.secondaryButton }}>Sign In Again</button>
+          </div>
         </div>
       </AppLayout>
     );
@@ -462,30 +304,20 @@ export default function AdminReportView() {
   if (isNationalService && reportData?.report) {
     return (
       <AppLayout background="/images/admin-bg.jpg">
-        <div style={styles.breadcrumb}>
-          <button onClick={handleBack} style={styles.breadcrumbButton}>← Back to Reports List</button>
-          <span style={styles.breadcrumbSeparator}>|</span>
-          <span style={styles.breadcrumbText}>National Service Report</span>
+        <div style={{ padding: "24px", maxWidth: "1400px", margin: "0 auto" }}>
+          <NationalServiceReport
+            report={{ ...reportData.report, proctoring: reportData.report.proctoring, behavioralMatrix: behavioralMatrix, report_data: reportData.report.report_data || {} }}
+            onBack={handleBack}
+            behavioralMatrix={behavioralMatrix}
+            loadingBehavioral={loadingBehavioral}
+          />
         </div>
-
-        <NationalServiceReport
-          report={{
-            ...reportData.report,
-            proctoring: reportData.report.proctoring,
-            behavioralMatrix: behavioralMatrix,
-            report_data: reportData.report.report_data || {}
-          }}
-          onBack={handleBack}
-          behavioralMatrix={behavioralMatrix}
-          loadingBehavioral={loadingBehavioral}
-        />
       </AppLayout>
     );
   }
 
   if (!isNationalService && reportData?.report) {
     const report = reportData.report;
-
     const stratavaxResult = {
       ...reportData.result,
       candidate_profiles: {
@@ -496,12 +328,7 @@ export default function AdminReportView() {
         graduation_year: report.candidateInfo?.graduationYear || '',
         preferred_department: report.candidateInfo?.preferredDepartment || ''
       },
-      assessments: {
-        title: reportData.result?.assessments?.title || report.assessmentName || 'Assessment',
-        assessment_type: {
-          name: reportData.result?.assessments?.assessment_type?.name || 'General'
-        }
-      },
+      assessments: { title: reportData.result?.assessments?.title || report.assessmentName || 'Assessment', assessment_type: { name: reportData.result?.assessments?.assessment_type?.name || 'General' } },
       percentage_score: report.overallScore || report.percentage_score || 0,
       classification: report.classification || 'Standard Profile',
       riskLevel: report.riskLevel || report.risk_level || 'Not available',
@@ -517,37 +344,33 @@ export default function AdminReportView() {
       candidateName: report.candidateInfo?.fullName || reportData.candidateName || 'Candidate',
       proctoring: report.proctoring,
       behavioralMatrix: behavioralMatrix,
-
-      // Phase 6 — competency summary flows through from the API response
       competencySummary: reportData.competencySummary || null
     };
 
     return (
       <AppLayout background="/images/admin-bg.jpg">
-        <div style={styles.breadcrumb}>
-          <button onClick={handleBack} style={styles.breadcrumbButton}>← Back to Reports List</button>
-          <span style={styles.breadcrumbSeparator}>|</span>
-          <span style={styles.breadcrumbText}>Assessment Report</span>
+        <div style={{ padding: "24px", maxWidth: "1400px", margin: "0 auto" }}>
+          <StratavaxReport
+            result={stratavaxResult}
+            candidate={stratavaxResult.candidate_profiles || null}
+            assessment={stratavaxResult.assessments || null}
+            onBack={handleBack}
+            behavioralMatrix={behavioralMatrix}
+          />
         </div>
-
-        <StratavaxReport
-          result={stratavaxResult}
-          candidate={stratavaxResult.candidate_profiles || null}
-          assessment={stratavaxResult.assessments || null}
-          onBack={handleBack}
-          behavioralMatrix={behavioralMatrix}
-        />
       </AppLayout>
     );
   }
 
   return (
     <AppLayout background="/images/admin-bg.jpg">
-      <div style={styles.fallbackContainer}>
-        <button onClick={handleBack} style={styles.backButton}>← Back to Reports List</button>
-        <div style={styles.fallbackContent}>
-          <h2>Report Not Available</h2>
-          <p>Unable to determine the report type.</p>
+      <div style={{ padding: "24px" }}>
+        <div style={styles.fallbackContainer}>
+          <button onClick={handleBack} style={styles.backButton}>← Back to Reports List</button>
+          <div style={styles.fallbackContent}>
+            <h2>Report Not Available</h2>
+            <p>Unable to determine the report type.</p>
+          </div>
         </div>
       </div>
     </AppLayout>
@@ -555,101 +378,14 @@ export default function AdminReportView() {
 }
 
 const styles = {
-  loadingContainer: {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: '400px',
-    gap: '16px'
-  },
-  loadingSpinner: {
-    width: '40px',
-    height: '40px',
-    border: '4px solid #e2e8f0',
-    borderTop: '4px solid #1a237e',
-    borderRadius: '50%',
-    animation: 'spin 1s linear infinite'
-  },
-  errorContainer: {
-    maxWidth: '500px',
-    margin: '40px auto',
-    textAlign: 'center',
-    padding: '40px',
-    background: 'white',
-    borderRadius: '12px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-  },
-  errorIcon: {
-    fontSize: '48px',
-    marginBottom: '16px'
-  },
-  errorMessage: {
-    color: '#dc2626',
-    marginBottom: '20px'
-  },
-  errorButton: {
-    padding: '10px 24px',
-    background: '#1a237e',
-    color: 'white',
-    border: 'none',
-    borderRadius: '8px',
-    cursor: 'pointer',
-    marginTop: '16px',
-    marginRight: '8px',
-    fontSize: '14px',
-    fontWeight: '500'
-  },
-  secondaryButton: {
-    background: '#e2e8f0',
-    color: '#1a202c'
-  },
-  breadcrumb: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '12px',
-    padding: '16px 24px',
-    background: 'white',
-    borderBottom: '1px solid #e2e8f0',
-    maxWidth: '1200px',
-    margin: '0 auto',
-    flexWrap: 'wrap'
-  },
-  breadcrumbButton: {
-    padding: '8px 16px',
-    background: 'transparent',
-    border: 'none',
-    cursor: 'pointer',
-    fontSize: '14px',
-    color: '#1a237e',
-    fontWeight: '500'
-  },
-  breadcrumbSeparator: {
-    color: '#94a3b8'
-  },
-  breadcrumbText: {
-    fontSize: '14px',
-    color: '#475569'
-  },
-  fallbackContainer: {
-    maxWidth: '1200px',
-    margin: '0 auto',
-    padding: '20px'
-  },
-  backButton: {
-    padding: '8px 16px',
-    background: 'transparent',
-    border: '1px solid #e2e8f0',
-    borderRadius: '8px',
-    cursor: 'pointer',
-    fontSize: '14px',
-    color: '#475569',
-    marginBottom: '20px'
-  },
-  fallbackContent: {
-    background: 'white',
-    padding: '24px',
-    borderRadius: '12px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-  }
+  loadingContainer: { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '400px', gap: '16px' },
+  loadingSpinner: { width: '40px', height: '40px', border: '4px solid #e2e8f0', borderTop: '4px solid #1a237e', borderRadius: '50%', animation: 'spin 1s linear infinite' },
+  errorContainer: { maxWidth: '500px', margin: '40px auto', textAlign: 'center', padding: '40px', background: 'white', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' },
+  errorIcon: { fontSize: '48px', marginBottom: '16px' },
+  errorMessage: { color: '#dc2626', marginBottom: '20px' },
+  errorButton: { padding: '10px 24px', background: '#1a237e', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', marginTop: '16px', marginRight: '8px', fontSize: '14px', fontWeight: '500' },
+  secondaryButton: { background: '#e2e8f0', color: '#1a202c' },
+  fallbackContainer: { maxWidth: '1200px', margin: '0 auto', padding: '20px' },
+  backButton: { padding: '8px 16px', background: 'transparent', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', color: '#475569', marginBottom: '20px' },
+  fallbackContent: { background: 'white', padding: '24px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }
 };
