@@ -5,6 +5,9 @@
 // Live page had a pre-existing bug: initialShowMulti was referenced before
 // declaration in fetchData(). This file fixes that bug as part of the
 // rewrite so the build is clean.
+//
+// Phase 7B: adds bulk unassign — select multiple candidates via checkboxes
+// and clear all their supervisor assignments in one action.
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/router";
@@ -55,6 +58,10 @@ export default function AssignCandidates() {
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [message, setMessage] = useState({ type: "", text: "" });
   const [showMultiSelect, setShowMultiSelect] = useState({});
+
+  // Bulk unassign state
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
+  const [bulkUnassigning, setBulkUnassigning] = useState(false);
 
   useEffect(() => {
     checkAdminAuth();
@@ -425,6 +432,93 @@ export default function AssignCandidates() {
     }
   }
 
+  async function handleBulkUnassign() {
+    if (selectedCandidateIds.length === 0) {
+      setMessage({ type: "error", text: "No candidates selected." });
+      return;
+    }
+
+    // Only candidates that actually have assignments
+    const assignedSelected = selectedCandidateIds.filter((id) => {
+      const candidate = candidates.find((c) => c.id === id);
+      if (!candidate) return false;
+      const multi = selectedSupervisors[id] || [];
+      return candidate.supervisor_id || multi.length > 0;
+    });
+
+    if (assignedSelected.length === 0) {
+      setMessage({
+        type: "error",
+        text: "None of the selected candidates have supervisor assignments to clear."
+      });
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Clear ALL supervisor assignments for ${assignedSelected.length} candidate(s)? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    try {
+      setBulkUnassigning(true);
+      setMessage({ type: "", text: "" });
+
+      const { data: session } = await supabase.auth.getSession();
+      const token = session?.session?.access_token;
+      if (!token) throw new Error("Not authenticated");
+
+      const response = await fetch("/api/admin/supervisors/clear-assignments", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        // batch mode: candidateIds array (mirrors assign-multiple)
+        body: JSON.stringify({ candidateIds: assignedSelected })
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || `API returned ${response.status}`);
+      }
+      if (!result.success) {
+        const detailedErrors = result.results
+          ?.filter((r) => !r.success)
+          ?.map((r) => `${r.candidateId || "candidate"}: ${r.error || "Unknown error"}`)
+          ?.join(" | ");
+        throw new Error(detailedErrors || result.error || "Failed to clear assignments");
+      }
+
+      // surface partial failures if the endpoint returns per-candidate results
+      if (Array.isArray(result.results)) {
+        const failed = result.results.filter((r) => !r.success);
+        if (failed.length > 0) {
+          const detailedErrors = failed
+            .map((r) => `${r.candidateId || "candidate"}: ${r.error || "Unknown error"}`)
+            .join(" | ");
+          throw new Error(`${failed.length} unassign(s) failed: ${detailedErrors}`);
+        }
+      }
+
+      setMessage({
+        type: "success",
+        text: `Cleared assignments for ${assignedSelected.length} candidate(s).`
+      });
+      setSelectedCandidateIds([]);
+      await fetchData();
+      clearMessageAfterDelay();
+    } catch (error) {
+      console.error("Bulk unassign error:", error);
+      setMessage({
+        type: "error",
+        text: "Failed to bulk unassign: " + getReadableError(error)
+      });
+    } finally {
+      setBulkUnassigning(false);
+    }
+  }
+
   const toggleMultiSelect = (candidateId) => {
     setShowMultiSelect(prev => {
       const newState = !prev[candidateId];
@@ -461,7 +555,28 @@ export default function AssignCandidates() {
     }));
   };
 
+  const toggleCandidateSelection = (candidateId) => {
+    setSelectedCandidateIds((prev) =>
+      prev.includes(candidateId)
+        ? prev.filter((id) => id !== candidateId)
+        : [...prev, candidateId]
+    );
+  };
+
+  const toggleSelectAllVisible = (visibleList, checked) => {
+    if (checked) {
+      // union of currently selected + all visible
+      setSelectedCandidateIds((prev) => [
+        ...new Set([...prev, ...visibleList.map((c) => c.id)])
+      ]);
+    } else {
+      const visibleIds = new Set(visibleList.map((c) => c.id));
+      setSelectedCandidateIds((prev) => prev.filter((id) => !visibleIds.has(id)));
+    }
+  };
+
   const visibleCandidates = filteredCandidates();
+
   const assignedCount = candidates.filter((candidate) => {
     const multi = selectedSupervisors[candidate.id] || [];
     return candidate.supervisor_id || multi.length > 0;
@@ -470,6 +585,16 @@ export default function AssignCandidates() {
     const multi = selectedSupervisors[candidate.id] || [];
     return !candidate.supervisor_id && multi.length === 0;
   }).length;
+
+  // Selection derivation for header checkbox
+  const visibleIds = visibleCandidates.map((c) => c.id);
+  const visibleSelectedCount = visibleIds.filter((id) =>
+    selectedCandidateIds.includes(id)
+  ).length;
+  const allVisibleSelected =
+    visibleIds.length > 0 && visibleSelectedCount === visibleIds.length;
+  const someVisibleSelected =
+    visibleSelectedCount > 0 && visibleSelectedCount < visibleIds.length;
 
   if (checkingAuth) {
     return (
@@ -601,12 +726,51 @@ export default function AssignCandidates() {
                 </div>
               )}
 
+              {selectedCandidateIds.length > 0 && (
+                <div style={styles.bulkActions}>
+                  <span style={styles.bulkLabel}>
+                    {selectedCandidateIds.length} candidate(s) selected
+                  </span>
+                  <button
+                    onClick={() => setSelectedCandidateIds([])}
+                    style={styles.multiToggleButton}
+                  >
+                    Clear Selection
+                  </button>
+                  <button
+                    onClick={handleBulkUnassign}
+                    disabled={bulkUnassigning}
+                    style={{
+                      ...styles.bulkButton,
+                      background: "#b91c1c",
+                      opacity: bulkUnassigning ? 0.5 : 1,
+                      cursor: bulkUnassigning ? "not-allowed" : "pointer"
+                    }}
+                  >
+                    {bulkUnassigning
+                      ? "Unassigning..."
+                      : `Unassign All (${selectedCandidateIds.length})`}
+                  </button>
+                </div>
+              )}
+
               <div style={styles.resultSummary}>Showing {visibleCandidates.length} of {candidates.length} candidates</div>
 
               <div style={styles.tableWrapper}>
                 <table style={styles.table}>
                   <thead>
                     <tr style={styles.tableHeadRow}>
+                      <th style={styles.tableHead}>
+                        <input
+                          type="checkbox"
+                          checked={allVisibleSelected}
+                          ref={(el) => {
+                            if (el) el.indeterminate = someVisibleSelected;
+                          }}
+                          onChange={(e) => toggleSelectAllVisible(visibleCandidates, e.target.checked)}
+                          style={styles.checkbox}
+                        />
+                      </th>
                       <th style={styles.tableHead}>Candidate</th>
                       <th style={styles.tableHead}>Contact</th>
                       <th style={styles.tableHead}>Current Supervisor(s)</th>
@@ -617,7 +781,7 @@ export default function AssignCandidates() {
                   <tbody>
                     {visibleCandidates.length === 0 ? (
                       <tr>
-                        <td colSpan="5" style={styles.noData}>No candidates match the current filter.</td>
+                        <td colSpan="6" style={styles.noData}>No candidates match the current filter.</td>
                       </tr>
                     ) : (
                       visibleCandidates.map((candidate) => {
@@ -636,6 +800,14 @@ export default function AssignCandidates() {
 
                         return (
                           <tr key={candidate.id} style={styles.tableRow}>
+                            <td style={styles.tableCell}>
+                              <input
+                                type="checkbox"
+                                checked={selectedCandidateIds.includes(candidate.id)}
+                                onChange={() => toggleCandidateSelection(candidate.id)}
+                                style={styles.checkbox}
+                              />
+                            </td>
                             <td style={styles.tableCell}>
                               <div style={styles.candidateInfo}>
                                 <div style={styles.candidateAvatar}>{getInitial(candidate.full_name, candidate.email)}</div>
