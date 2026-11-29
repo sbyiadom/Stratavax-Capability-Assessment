@@ -3,9 +3,6 @@
 //   1. Caller provides raw HTML/text (used by utils/emailService.js)
 //   2. Legacy callers pass structured data (candidateName, assessmentTitle, etc.)
 //      and we build the scheduled-assessment template for them.
-//
-// ⚠️ BREVO_API_KEY was shared in chat during development. Rotate before
-// going live with real candidates.
 
 import { sendEmail } from "../../utils/email";
 
@@ -17,6 +14,7 @@ export default async function handler(req, res) {
 
   const {
     to,
+    toName,
     subject,
     html: callerHtml,
     text: callerText,
@@ -134,9 +132,10 @@ https://stratavax-capability-assessment.vercel.app/login
     }
 
     // ---------- Send via Brevo ----------
+    // Use explicit toName if provided; fall back to candidateName for legacy callers.
     const result = await sendEmail({
       to,
-      toName: candidateName,
+      toName: toName || candidateName,
       subject,
       html: emailHtml,
       text: emailText,
