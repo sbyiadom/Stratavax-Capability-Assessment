@@ -1,18 +1,6 @@
 // pages/supervisor/batch-manage.js
-// Phase 7B:
-//   • Auth via /api/supervisor/me (server-side, RLS-safe)
-//   • Reads via /api/supervisor/batch-manage/list
-//   • Deletes via /api/supervisor/batch-delete-candidates
-//   • NEW: bulk assign an assessment to many selected candidates at once,
-//     via /api/supervisor/bulk-assign-assessments. Assessment list is
-//     fetched from /api/supervisor/assessments-list.
-//
-// Removed in Phase 7B: the broken Import CSV button + BulkImportModal
-// (they POSTed to a non-existent /api/admin/batch-import).
-
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
-import Link from "next/link";
 import AppLayout from "../../components/AppLayout";
 import { supabase } from "../../supabase/client";
 
@@ -21,9 +9,6 @@ function getReadableError(error) {
   return error.message || String(error) || "Something went wrong.";
 }
 
-// ============================================================
-// BULK ASSIGN MODAL
-// ============================================================
 function BulkAssignModal({ onClose, onAssigned, selectedCandidateIds }) {
   const [assessments, setAssessments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -342,9 +327,6 @@ const modalStyles = {
   },
 };
 
-// ============================================================
-// MAIN COMPONENT
-// ============================================================
 export default function SupervisorBatchManage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -638,13 +620,10 @@ export default function SupervisorBatchManage() {
 
   return (
     <AppLayout>
-      <div style={styles.container}>
+      <div style={{ padding: "24px", maxWidth: "1400px", margin: "0 auto" }}>
         <div style={styles.card}>
           <div style={styles.header}>
             <div style={styles.headerLeft}>
-              <button onClick={() => router.push("/supervisor")} style={styles.backButton}>
-                ← Back to Dashboard
-              </button>
               <h1 style={styles.title}>📦 Batch Manage</h1>
               <p style={styles.subtitle}>
                 Manage your candidates in bulk.
@@ -875,16 +854,8 @@ const styles = {
     animation: "spin 1s linear infinite",
     marginBottom: "20px",
   },
-  container: {
-    minHeight: "calc(100vh - 64px)",
-    display: "flex",
-    alignItems: "flex-start",
-    justifyContent: "center",
-    padding: "30px 20px",
-  },
   card: {
     width: "100%",
-    maxWidth: "1200px",
     background: "rgba(255,255,255,0.96)",
     borderRadius: "18px",
     padding: "36px",
@@ -901,16 +872,6 @@ const styles = {
   },
   headerLeft: { flex: 1 },
   headerActions: { display: "flex", gap: "12px", flexWrap: "wrap" },
-  backButton: {
-    padding: "8px 16px",
-    background: "transparent",
-    border: "1px solid #e2e8f0",
-    borderRadius: "8px",
-    cursor: "pointer",
-    fontSize: "14px",
-    color: "#475569",
-    marginBottom: "12px",
-  },
   title: { margin: "0 0 8px", color: "#0a1929", fontSize: "26px", fontWeight: 800 },
   subtitle: { margin: "0 0 4px", color: "#667085", fontSize: "14px", lineHeight: 1.6 },
   importButton: {
