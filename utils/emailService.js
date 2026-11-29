@@ -4,17 +4,16 @@
 // Used by:
 //   • pages/admin/bulk-assign.js          → sendScheduleNotification / sendAssignmentNotification
 //   • pages/admin/assign-assessments.js   → sendScheduleNotification / sendAssignmentNotification
+//   • pages/api/admin/supervisors/assign-multiple.js
+//        → sendSupervisorAssignedToCandidateNotification
+//        → sendCandidateAssignedToSupervisorNotification
 //
 // Reminder emails are handled by pages/api/cron/send-reminders.js — this file
 // does NOT send reminders. It only sends assign-time notifications.
 //
 // Delivery gating:
-//   EMAIL_DELIVERY_ENABLED = "true"  → actually calls /api/send-email
-//   anything else (or unset)         → dry run; returns { success: true, dryRun: true }
-//                                      without calling /api/send-email.
-//
-// When the Resend domain lands (Phase 8), flip EMAIL_DELIVERY_ENABLED to "true"
-// in Vercel. No code change required.
+//   NEXT_PUBLIC_EMAIL_DELIVERY_ENABLED = "true"  → actually calls /api/send-email
+//   anything else (or unset)                      → dry run; returns { success: true, dryRun: true }
 
 const SITE_URL =
   typeof process !== 'undefined' && process.env.NEXT_PUBLIC_SITE_URL
@@ -90,13 +89,12 @@ function formatDateTime(dateString) {
 }
 
 // ============================================================
-// Internal sender
+// Internal sender — accepts optional toName for correct recipient display
 // ============================================================
-async function postEmail({ to, subject, html, text }) {
+async function postEmail({ to, toName, subject, html, text }) {
   const enabled = deliveryEnabled();
 
   if (!enabled) {
-    // Phase 8 pending — do not attempt delivery.
     if (typeof console !== 'undefined') {
       console.log(`[emailService] DRY RUN → would send "${subject}" to ${to}`);
     }
@@ -107,7 +105,7 @@ async function postEmail({ to, subject, html, text }) {
     const res = await fetch(`${SITE_URL}/api/send-email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to, subject, html, text })
+      body: JSON.stringify({ to, toName, subject, html, text })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.error) {
@@ -121,11 +119,7 @@ async function postEmail({ to, subject, html, text }) {
 }
 
 // ============================================================
-// PUBLIC — sendScheduleNotification
-// Fires when a candidate is assigned an assessment WITH a window.
-// Candidate becomes status='scheduled' (or 'unblocked' if window already open).
-//
-// Optional `supervisorName` — if omitted, generic phrasing is used.
+// PUBLIC — sendScheduleNotification (unchanged)
 // ============================================================
 export async function sendScheduleNotification({
   candidateEmail,
@@ -194,13 +188,11 @@ Log in: ${portalUrl}
 © 2026 Stratavax - Talent Assessment Platform
 `;
 
-  return postEmail({ to: candidateEmail, subject, html, text });
+  return postEmail({ to: candidateEmail, toName: candidateName, subject, html, text });
 }
 
 // ============================================================
-// PUBLIC — sendAssignmentNotification
-// Fires when a candidate is assigned an assessment WITHOUT a window
-// (status='unblocked' immediately, no scheduled_start/scheduled_end).
+// PUBLIC — sendAssignmentNotification (unchanged)
 // ============================================================
 export async function sendAssignmentNotification({
   candidateEmail,
@@ -261,5 +253,170 @@ Log in: ${portalUrl}
 © 2026 Stratavax - Talent Assessment Platform
 `;
 
-  return postEmail({ to: candidateEmail, subject, html, text });
+  return postEmail({ to: candidateEmail, toName: candidateName, subject, html, text });
+}
+
+// ============================================================
+// PUBLIC — sendSupervisorAssignedToCandidateNotification
+// Fires when a candidate is assigned to one or more supervisors.
+// Called from pages/api/admin/supervisors/assign-multiple.js.
+// ============================================================
+export async function sendSupervisorAssignedToCandidateNotification({
+  candidateEmail,
+  candidateName,
+  supervisorNames,
+  primarySupervisorName
+}) {
+  if (!candidateEmail) {
+    return { success: false, error: 'candidateEmail is required' };
+  }
+  if (!Array.isArray(supervisorNames) || supervisorNames.length === 0) {
+    return { success: false, error: 'supervisorNames must be a non-empty array' };
+  }
+
+  const portalUrl = `${SITE_URL}/login`;
+  const subject =
+    supervisorNames.length === 1
+      ? `👤 You've been assigned to ${supervisorNames[0]}`
+      : `👤 You've been assigned to ${supervisorNames.length} supervisors`;
+
+  const greeting = `Hello, <span style="color:#1E3A5F;">${candidateName || 'Candidate'}</span>`;
+
+  const supervisorsHtml = supervisorNames
+    .map(
+      (name) =>
+        `<li style="margin-bottom:4px;color:#0A1929;">${name}${
+          primarySupervisorName && name === primarySupervisorName
+            ? ' <span style="font-size:12px;color:#1565C0;">(primary)</span>'
+            : ''
+        }</li>`
+    )
+    .join('');
+
+  const intro =
+    supervisorNames.length === 1
+      ? `You have been assigned to <strong>${supervisorNames[0]}</strong> on the Stratavax Talent Assessment Platform.`
+      : `You have been assigned to the following supervisors on the Stratavax Talent Assessment Platform.`;
+
+  const body = `
+    <p>${greeting},</p>
+    <p>${intro}</p>
+    <div style="background:#F5F7FA;border-radius:12px;padding:20px;margin:24px 0;border-left:4px solid #1E3A5F;">
+      <div style="font-weight:600;color:#0A1929;margin-bottom:8px;">
+        ${supervisorNames.length === 1 ? 'Your supervisor' : 'Your supervisors'}
+      </div>
+      <ul style="margin:0;padding-left:20px;font-size:14px;">${supervisorsHtml}</ul>
+    </div>
+    <div style="background:#E3F2FD;border-radius:10px;padding:16px;margin:24px 0;border-left:4px solid #2196F3;">
+      <div style="font-weight:600;color:#1565C0;margin-bottom:8px;">What's next?</div>
+      <p style="margin:0;font-size:14px;color:#0A1929;">
+        Your supervisor will be in touch about assessments and next steps.
+        Log in to the portal any time to view your profile and any assessments assigned to you.
+      </p>
+    </div>
+  `;
+
+  const html = shell({
+    heading: greeting,
+    accent: '#1E3A5F',
+    bodyHtml: body,
+    ctaLabel: 'Go to Portal',
+    ctaUrl: portalUrl
+  });
+
+  const text = `STRATAVAX - Supervisor Assignment
+
+Hello ${candidateName || 'Candidate'},
+
+${
+  supervisorNames.length === 1
+    ? `You have been assigned to ${supervisorNames[0]}.`
+    : `You have been assigned to the following supervisors:\n- ${supervisorNames.join('\n- ')}`
+}
+${primarySupervisorName ? `\nPrimary supervisor: ${primarySupervisorName}` : ''}
+
+Your supervisor will be in touch about assessments and next steps.
+Log in: ${portalUrl}
+
+© 2026 Stratavax - Talent Assessment Platform
+`;
+
+  return postEmail({ to: candidateEmail, toName: candidateName, subject, html, text });
+}
+
+// ============================================================
+// PUBLIC — sendCandidateAssignedToSupervisorNotification
+// Fires when a candidate is assigned to a supervisor; the
+// SUPERVISOR receives this email.
+// ============================================================
+export async function sendCandidateAssignedToSupervisorNotification({
+  supervisorEmail,
+  supervisorName,
+  candidateName,
+  candidateEmail,
+  candidatePhone,
+  isPrimary
+}) {
+  if (!supervisorEmail) {
+    return { success: false, error: 'supervisorEmail is required' };
+  }
+  if (!candidateName) {
+    return { success: false, error: 'candidateName is required' };
+  }
+
+  const portalUrl = `${SITE_URL}/supervisor`;
+  const subject = `👤 New candidate assigned: ${candidateName}`;
+  const greeting = `Hello, <span style="color:#1E3A5F;">${supervisorName || 'Supervisor'}</span>`;
+
+  const contactRows = [
+    candidateEmail
+      ? `<div style="font-size:14px;color:#0A1929;margin-bottom:4px;"><strong>Email:</strong> ${candidateEmail}</div>`
+      : '',
+    candidatePhone
+      ? `<div style="font-size:14px;color:#0A1929;"><strong>Phone:</strong> ${candidatePhone}</div>`
+      : ''
+  ].join('');
+
+  const body = `
+    <p>${greeting},</p>
+    <p>
+      <strong>${candidateName}</strong> has been assigned to you${
+        isPrimary ? ' as your primary candidate' : ''
+      } on the Stratavax Talent Assessment Platform.
+    </p>
+    <div style="background:#F5F7FA;border-radius:12px;padding:20px;margin:24px 0;border-left:4px solid #1E3A5F;">
+      <div style="font-weight:600;color:#0A1929;margin-bottom:8px;">Candidate</div>
+      <div style="font-size:14px;color:#0A1929;margin-bottom:4px;"><strong>Name:</strong> ${candidateName}</div>
+      ${contactRows}
+    </div>
+    <div style="background:#E8F5E9;border-radius:10px;padding:16px;margin:24px 0;border-left:4px solid #16A34A;">
+      <div style="font-weight:600;color:#2E7D32;margin-bottom:8px;">What's next?</div>
+      <p style="margin:0;font-size:14px;color:#1B5E20;">
+        Log in to your supervisor dashboard to view the candidate's profile, assign assessments, and track progress.
+      </p>
+    </div>
+  `;
+
+  const html = shell({
+    heading: greeting,
+    accent: '#1E3A5F',
+    bodyHtml: body,
+    ctaLabel: 'Go to Supervisor Dashboard',
+    ctaUrl: portalUrl
+  });
+
+  const text = `STRATAVAX - New Candidate Assigned
+
+Hello ${supervisorName || 'Supervisor'},
+
+${candidateName} has been assigned to you${isPrimary ? ' as your primary candidate' : ''}.
+${candidateEmail ? `\nEmail: ${candidateEmail}` : ''}${candidatePhone ? `\nPhone: ${candidatePhone}` : ''}
+
+Log in to your supervisor dashboard to view the candidate's profile, assign assessments, and track progress.
+${portalUrl}
+
+© 2026 Stratavax - Talent Assessment Platform
+`;
+
+  return postEmail({ to: supervisorEmail, toName: supervisorName, subject, html, text });
 }
