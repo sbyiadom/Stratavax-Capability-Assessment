@@ -1,5 +1,4 @@
-// pages/login.js - WITH STRATAVAX LOGO (PNG)
-
+// pages/login.js - WITH STRATAVAX LOGO (PNG) & PWA INSTALL
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import Image from 'next/image';
@@ -13,6 +12,10 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('candidate');
+  
+  // PWA Install State
+  const [deferredPrompt, setDeferredPrompt] = useState(null);
+  const [showInstallBtn, setShowInstallBtn] = useState(false);
 
   useEffect(() => {
     const checkSession = async () => {
@@ -23,6 +26,24 @@ export default function Login() {
       }
     };
     checkSession();
+
+    // PWA Install Listener
+    const handler = (e) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+      setShowInstallBtn(true);
+    };
+
+    window.addEventListener('beforeinstallprompt', handler);
+
+    // If the app is already installed, hide the button
+    window.addEventListener('appinstalled', () => {
+      setShowInstallBtn(false);
+    });
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handler);
+    };
   }, []);
 
   const redirectUser = (role) => {
@@ -69,6 +90,16 @@ export default function Login() {
     }
   };
 
+  const handleInstallClick = async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === 'accepted') {
+      setShowInstallBtn(false);
+    }
+    setDeferredPrompt(null);
+  };
+
   return (
     <div style={styles.container}>
       <div style={styles.backgroundImage} />
@@ -86,6 +117,31 @@ export default function Login() {
           <h1 style={styles.title}>Stratavax</h1>
           <p style={styles.subtitle}>Talent Assessment Portal</p>
         </div>
+
+        {/* PWA Install Button */}
+        {showInstallBtn && (
+          <button 
+            onClick={handleInstallClick}
+            style={{
+              marginBottom: '20px',
+              padding: '12px 24px',
+              background: '#e0f2fe',
+              color: '#0369a1',
+              border: '1px solid #bae6fd',
+              borderRadius: '10px',
+              fontSize: '15px',
+              fontWeight: '600',
+              cursor: 'pointer',
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px'
+            }}
+          >
+            📲 Install Stratavax App
+          </button>
+        )}
 
         <div style={styles.roleToggle}>
           <button
