@@ -171,6 +171,19 @@ export default function AppLayout({ children, background, showNavigation = true 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9' }}>
       
+      {/* Global CSS fix for mobile horizontal scrolling */}
+      <style jsx global>{`
+        html, body {
+          overflow-x: hidden;
+          max-width: 100vw;
+        }
+        @media (max-width: 768px) {
+          main {
+            padding: 10px !important;
+          }
+        }
+      `}</style>
+
       {userRole === "admin" && (
         <AdminSidebar isOpen={sidebarOpen} toggleSidebar={toggleSidebar} handleLogout={handleLogout} userRole={userRole} />
       )}
