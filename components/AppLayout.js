@@ -64,6 +64,7 @@ export default function AppLayout({ children, background, showNavigation = true 
   const [userRole, setUserRole] = useState(null);
   const [loading, setLoading] = useState(showNavigation);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -107,8 +108,10 @@ export default function AppLayout({ children, background, showNavigation = true 
 
   useEffect(() => {
     const handleResize = () => {
-      if (window.innerWidth >= 768) setSidebarOpen(true);
-      else setSidebarOpen(false);
+      const mobile = window.innerWidth < 768;
+      setIsMobile(mobile);
+      // Only auto-open on desktop. On mobile, we start closed and let the user open it.
+      setSidebarOpen(!mobile);
     };
     window.addEventListener('resize', handleResize);
     handleResize();
@@ -168,10 +171,12 @@ export default function AppLayout({ children, background, showNavigation = true 
   const homeHref = getDashboardHref(userRole);
   const navLinks = getNavLinks();
 
+  // On mobile, the sidebar should overlay the screen rather than push it.
+  const mainMarginLeft = !isMobile && showSidebar && sidebarOpen ? `${sidebarWidth}px` : '0';
+
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9' }}>
+    <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9', position: 'relative' }}>
       
-      {/* Global CSS fix for mobile horizontal scrolling */}
       <style jsx global>{`
         html, body {
           overflow-x: hidden;
@@ -184,13 +189,35 @@ export default function AppLayout({ children, background, showNavigation = true 
         }
       `}</style>
 
+      {/* Mobile Overlay Backdrop */}
+      {isMobile && sidebarOpen && (
+        <div 
+          onClick={toggleSidebar} 
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 999 }} 
+        />
+      )}
+
+      {/* Sidebar (Fixed position on mobile) */}
       {userRole === "admin" && (
-        <AdminSidebar isOpen={sidebarOpen} toggleSidebar={toggleSidebar} handleLogout={handleLogout} userRole={userRole} />
+        <div style={{ 
+          position: isMobile ? 'fixed' : 'relative', 
+          zIndex: 1000,
+          height: '100vh',
+          top: 0,
+          left: 0
+        }}>
+          <AdminSidebar 
+            isOpen={sidebarOpen} 
+            toggleSidebar={toggleSidebar} 
+            handleLogout={handleLogout} 
+            userRole={userRole} 
+          />
+        </div>
       )}
 
       <div style={{ 
         flex: 1, 
-        marginLeft: showSidebar && sidebarOpen ? `${sidebarWidth}px` : '0',
+        marginLeft: mainMarginLeft,
         transition: 'margin-left 0.3s ease',
         display: 'flex',
         flexDirection: 'column',
