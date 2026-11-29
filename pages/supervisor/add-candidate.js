@@ -1,31 +1,9 @@
 // pages/supervisor/add-candidate.js
-// Phase 7E (2026-10-01):
-//   • Phone is now REQUIRED. Validated + normalized to E.164 (+233XXXXXXXXX)
-//     before sending to /api/admin/add-candidate. The endpoint also validates
-//     server-side; this client-side check gives the supervisor a faster,
-//     clearer error instead of a 400 round-trip.
-//   • Label updated to remove "(Optional)".
-//   • Validation mirrors public.normalize_ghana_phone and the copy in
-//     pages/api/admin/add-candidate.js. Same whitelist, same output format.
-//
-// Phase 7C (kept):
-//   • Added a mandatory Degree Level <select> populated from
-//     /api/academic-options.
-//   • degree_level_id sent to /api/admin/add-candidate.
-//   • Success panel shows the chosen degree level by name.
-//
-// Phase 7B (kept):
-//   • Auth via /api/supervisor/me.
-//   • University and Programme fields are canonical <select> dropdowns.
-
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
-import Link from "next/link";
 import AppLayout from "../../components/AppLayout";
 import { supabase } from "../../supabase/client";
 
-// Must stay in sync with public.normalize_ghana_phone and the copies in
-// pages/api/admin/add-candidate.js and pages/register.js.
 const GHANA_MOBILE_PREFIXES = new Set([
   "020", "023", "024", "025", "026", "027", "028", "029",
   "050", "053", "054", "055", "056", "057", "058", "059",
@@ -106,7 +84,6 @@ export default function AddCandidate() {
     checkSupervisorAuth();
   }, []);
 
-  // Load canonical university/programme/degree-level lists once on mount
   useEffect(() => {
     let cancelled = false;
 
@@ -163,7 +140,6 @@ export default function AddCandidate() {
     );
   }, [form, optionsLoading]);
 
-  // Look up the human-readable name for a degree_level_id in the loaded list.
   function degreeLevelName(id) {
     if (id === null || id === undefined || id === "") return "";
     const match = degreeLevels.find((d) => String(d.id) === String(id));
@@ -192,7 +168,6 @@ export default function AddCandidate() {
         return;
       }
 
-      // Server-side profile lookup (RLS-safe)
       const meResponse = await fetch("/api/supervisor/me", {
         method: "GET",
         headers: {
@@ -334,7 +309,6 @@ export default function AddCandidate() {
 
       const normalizedEmail = cleanText(form.email).trim().toLowerCase();
 
-      // Existence check via server-side endpoint (RLS-safe)
       const checkResponse = await fetch("/api/supervisor/check-candidate-exists", {
         method: "POST",
         headers: {
@@ -361,7 +335,6 @@ export default function AddCandidate() {
         throw new Error("A candidate with this email already exists.");
       }
 
-      // Create the candidate via admin endpoint (service role, RLS-safe)
       const response = await fetch("/api/admin/add-candidate", {
         method: "POST",
         headers: {
@@ -458,14 +431,8 @@ export default function AddCandidate() {
 
   return (
     <AppLayout>
-      <div style={styles.container}>
+      <div style={{ padding: "24px", maxWidth: "1400px", margin: "0 auto" }}>
         <div style={styles.header}>
-          <button
-            onClick={() => router.push("/supervisor/manage-candidate")}
-            style={styles.backButton}
-          >
-            ← Back to Candidates
-          </button>
           <div>
             <h1 style={styles.title}>Add New Candidate</h1>
             <p style={styles.subtitle}>Create a candidate account and profile.</p>
@@ -782,29 +749,12 @@ const styles = {
     animation: "spin 1s linear infinite",
     marginBottom: "20px",
   },
-  container: { width: "90vw", maxWidth: "1200px", margin: "0 auto", padding: "30px 20px" },
   header: {
     display: "flex",
     alignItems: "center",
     gap: "20px",
     marginBottom: "24px",
-    background: "white",
-    padding: "22px 30px",
-    borderRadius: "16px",
-    boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
     flexWrap: "wrap",
-  },
-  backButton: {
-    color: "#0a1929",
-    textDecoration: "none",
-    fontSize: "14px",
-    fontWeight: 700,
-    padding: "8px 16px",
-    borderRadius: "8px",
-    border: "1px solid #0a1929",
-    background: "transparent",
-    cursor: "pointer",
-    transition: "all 0.2s ease",
   },
   title: { margin: 0, color: "#0a1929", fontSize: "24px", fontWeight: 800 },
   subtitle: { margin: "5px 0 0", color: "#667085", fontSize: "14px" },
