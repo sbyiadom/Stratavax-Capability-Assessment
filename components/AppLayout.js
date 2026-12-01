@@ -65,7 +65,7 @@ function isActiveRoute(pathname, href) {
 }
 
 // ============================================================
-// CANDIDATE SIDEBAR MENU
+// CANDIDATE SIDEBAR
 // ============================================================
 function getCandidateMenuSections() {
   return [
@@ -75,9 +75,6 @@ function getCandidateMenuSections() {
   ];
 }
 
-// ============================================================
-// CANDIDATE SIDEBAR COMPONENT
-// ============================================================
 function CandidateSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, userRole }) {
   const [isMobile, setIsMobile] = useState(false);
 
@@ -140,7 +137,7 @@ function CandidateSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, us
 }
 
 // ============================================================
-// SUPERVISOR SIDEBAR MENU & COMPONENT
+// SUPERVISOR SIDEBAR
 // ============================================================
 function getSupervisorMenuSections() {
   return [
@@ -329,6 +326,7 @@ export default function AppLayout({ children, background, showNavigation = true 
     const handleResize = () => {
       const mobile = window.innerWidth < 768;
       setIsMobile(mobile);
+      // Start open on desktop, closed on mobile
       setSidebarOpen(!mobile);
     };
     window.addEventListener('resize', handleResize);
@@ -367,8 +365,8 @@ export default function AppLayout({ children, background, showNavigation = true 
   const homeHref = getDashboardHref(userRole);
   const navLinks = getNavLinks();
   
-  // Ensure Candidate gets 0 margin on the left to fill the screen, or dynamic margin for Admin/Sup
-  const mainMarginLeft = !isMobile && showSidebar && sidebarOpen ? `${sidebarWidth}px` : '0';
+  // CRITICAL: Ensure content is pushed only on desktop
+  const mainMarginLeft = (!isMobile && showSidebar && sidebarOpen) ? `${sidebarWidth}px` : '0';
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9', position: 'relative' }}>
@@ -386,7 +384,16 @@ export default function AppLayout({ children, background, showNavigation = true 
 
       {userRole === "candidate" && <div style={{ position: isMobile ? 'fixed' : 'relative', zIndex: 1000, height: '100vh', top: 0, left: 0 }}><CandidateSidebar isOpen={sidebarOpen} toggleSidebar={toggleSidebar} currentPath={router.pathname} handleLogout={handleLogout} userRole={userRole} /></div>}
 
-      <div style={{ flex: 1, marginLeft: mainMarginLeft, transition: 'margin-left 0.3s ease', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '100%', overflowX: 'hidden' }}>
+      <div style={{ 
+        flex: 1, 
+        marginLeft: mainMarginLeft, 
+        transition: 'margin-left 0.3s ease', 
+        display: 'flex', 
+        flexDirection: 'column', 
+        width: '100%', 
+        maxWidth: '100%', 
+        overflowX: 'hidden'
+      }}>
         <header style={styles.navBar}>
           <div style={styles.navContainer}>
             <div style={styles.navLeft}>
