@@ -21,6 +21,7 @@ const Icons = {
   ChevronRight: () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6"/></svg>),
   Export: () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>),
   Key: () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>),
+  User: () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>),
 };
 
 function getStoredRole() {
@@ -56,19 +57,91 @@ function isActiveRoute(pathname, href) {
   if (!pathname || !href) return false;
   if (href === "/admin" && pathname === "/admin") return true;
   if (href === "/supervisor" && pathname === "/supervisor") return true;
+  if (href === "/candidate/dashboard" && pathname === "/candidate/dashboard") return true;
   if (href.startsWith("/supervisor/") && pathname.startsWith(href)) return true;
   if (href.startsWith("/admin/") && pathname.startsWith(href)) return true;
-  if (href.includes("?tab=")) {
-    const basePath = href.split("?")[0];
-    if (pathname === basePath) {
-      const currentTab = new URLSearchParams(window.location.search).get('tab');
-      const targetTab = href.split("=")[1];
-      if (currentTab === targetTab) return true;
-    }
-  }
+  if (href.startsWith("/candidate/") && pathname.startsWith(href)) return true;
   return pathname === href || pathname.startsWith(href + "/");
 }
 
+// ============================================================
+// CANDIDATE SIDEBAR MENU
+// ============================================================
+function getCandidateMenuSections() {
+  return [
+    { id: 'dashboard', label: 'Dashboard', icon: Icons.Dashboard(), href: '/candidate/dashboard', isMain: true },
+    { id: 'assessments', label: 'My Assessments', icon: Icons.CheckSquare(), href: '/candidate/assessments', isMain: true },
+    { id: 'profile', label: 'My Profile', icon: Icons.User(), href: '/candidate/profile', isMain: true },
+  ];
+}
+
+// ============================================================
+// CANDIDATE SIDEBAR COMPONENT
+// ============================================================
+function CandidateSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, userRole }) {
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const checkMobile = () => setIsMobile(window.innerWidth < 768);
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
+
+  const menuSections = getCandidateMenuSections();
+
+  const isActive = (href) => {
+    if (!currentPath) return false;
+    if (currentPath === href) return true;
+    if (href !== '/candidate/dashboard' && currentPath.startsWith(href)) return true;
+    if (href === '/candidate/dashboard') return currentPath === '/candidate/dashboard';
+    return false;
+  };
+
+  return (
+    <>
+      {isOpen && isMobile && <div onClick={toggleSidebar} style={stylesSidebar.overlay} />}
+      <div style={{ ...stylesSidebar.sidebar, transform: isOpen ? 'translateX(0)' : 'translateX(-100%)' }}>
+        <div style={stylesSidebar.sidebarHeader}>
+          <div style={stylesSidebar.logoArea}>
+            <div style={stylesSidebar.logoIcon}>S</div>
+            <span style={stylesSidebar.logoText}>Stratavax</span>
+          </div>
+          <button onClick={toggleSidebar} style={stylesSidebar.closeButton}><Icons.Close /></button>
+        </div>
+
+        <nav style={stylesSidebar.nav}>
+          {menuSections.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link href={item.href} key={item.id} legacyBehavior>
+                <a style={{ ...stylesSidebar.navItem, background: active ? 'rgba(255,255,255,0.15)' : 'transparent', borderLeft: active ? '3px solid #2563EB' : '3px solid transparent', marginBottom: '4px' }} onClick={() => { if (window.innerWidth < 768) toggleSidebar(); }}>
+                  <span style={stylesSidebar.navIcon}>{item.icon}</span>
+                  <span style={stylesSidebar.navLabel}>{item.label}</span>
+                </a>
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div style={stylesSidebar.sidebarFooter}>
+          <div style={stylesSidebar.userInfo}>
+            <span style={stylesSidebar.userAvatar}>{userRole ? userRole.charAt(0).toUpperCase() : 'C'}</span>
+            <span style={stylesSidebar.userName}>{getRoleLabel(userRole)}</span>
+          </div>
+          <button onClick={handleLogout} style={stylesSidebar.logoutBtn}>
+            <Icons.Logout />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ============================================================
+// SUPERVISOR SIDEBAR MENU & COMPONENT
+// ============================================================
 function getSupervisorMenuSections() {
   return [
     { id: 'dashboard', label: 'Dashboard', icon: Icons.Dashboard(), href: '/supervisor', isMain: true },
@@ -216,6 +289,9 @@ function SupervisorSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, u
   );
 }
 
+// ============================================================
+// MAIN APP LAYOUT
+// ============================================================
 export default function AppLayout({ children, background, showNavigation = true }) {
   const router = useRouter();
   const [userRole, setUserRole] = useState(null);
@@ -286,10 +362,12 @@ export default function AppLayout({ children, background, showNavigation = true 
     );
   }
 
-  const showSidebar = userRole === "admin" || userRole === "supervisor";
+  const showSidebar = userRole === "admin" || userRole === "supervisor" || userRole === "candidate";
   const sidebarWidth = userRole === "admin" ? 250 : 280;
   const homeHref = getDashboardHref(userRole);
   const navLinks = getNavLinks();
+  
+  // Ensure Candidate gets 0 margin on the left to fill the screen, or dynamic margin for Admin/Sup
   const mainMarginLeft = !isMobile && showSidebar && sidebarOpen ? `${sidebarWidth}px` : '0';
 
   return (
@@ -305,6 +383,8 @@ export default function AppLayout({ children, background, showNavigation = true 
       {userRole === "admin" && <div style={{ position: isMobile ? 'fixed' : 'relative', zIndex: 1000, height: '100vh', top: 0, left: 0 }}><AdminSidebar isOpen={sidebarOpen} toggleSidebar={toggleSidebar} handleLogout={handleLogout} userRole={userRole} /></div>}
       
       {userRole === "supervisor" && <div style={{ position: isMobile ? 'fixed' : 'relative', zIndex: 1000, height: '100vh', top: 0, left: 0 }}><SupervisorSidebar isOpen={sidebarOpen} toggleSidebar={toggleSidebar} currentPath={router.pathname} handleLogout={handleLogout} userRole={userRole} /></div>}
+
+      {userRole === "candidate" && <div style={{ position: isMobile ? 'fixed' : 'relative', zIndex: 1000, height: '100vh', top: 0, left: 0 }}><CandidateSidebar isOpen={sidebarOpen} toggleSidebar={toggleSidebar} currentPath={router.pathname} handleLogout={handleLogout} userRole={userRole} /></div>}
 
       <div style={{ flex: 1, marginLeft: mainMarginLeft, transition: 'margin-left 0.3s ease', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '100%', overflowX: 'hidden' }}>
         <header style={styles.navBar}>
