@@ -17,20 +17,9 @@ import { createClient } from "@supabase/supabase-js";
   - This file updates only confirmed existing columns in the required reset step.
   - Optional columns are updated separately and safely.
 
-  Required candidate_assessments reset columns used here:
-  - status
-  - session_id
-  - result_id
-  - completed_at
-  - unblocked_at
-  - updated_at
-  - started_at
-  - score
-
-  Security:
-  - Requires Authorization: Bearer <Supabase access token>
-  - User must have role supervisor/admin in user_metadata or app_metadata.
-  - Uses SUPABASE_SERVICE_ROLE_KEY server-side for cleanup.
+  Feature:
+  - Supports `items: [{userId, assessmentId}]` for granular reset.
+  - Supports `candidateIds: [id1, id2, ...]` for bulk reset (wipes all their assessments).
 */
 
 function nowIso() {
@@ -199,11 +188,17 @@ async function updateOptionalCandidateField(serviceClient, summary, userId, asse
     const payload = {};
     payload[column] = value;
 
-    const response = await serviceClient
+    let query = serviceClient
       .from("candidate_assessments")
-      .update(payload)
-      .eq("user_id", userId)
-      .eq("assessment_id", assessmentId);
+      .update(payload);
+
+    if (assessmentId === "__all__") {
+      query = query.eq("user_id", userId);
+    } else {
+      query = query.eq("user_id", userId).eq("assessment_id", assessmentId);
+    }
+
+    const response = await query;
 
     if (response.error) {
       if (isMissingTableOrColumnError(response.error)) {
@@ -232,26 +227,32 @@ async function resetCandidateAssessmentRow(serviceClient, summary, userId, asses
   const timestamp = nowIso();
 
   const requiredPayload = {
-    status: "unblocked",
+    status: "blocked",
     session_id: null,
     result_id: null,
     completed_at: null,
-    unblocked_at: timestamp,
+    unblocked_at: null,
     updated_at: timestamp,
     started_at: null,
     score: null
   };
 
-  const updateResponse = await serviceClient
+  let query = serviceClient
     .from("candidate_assessments")
-    .update(requiredPayload)
-    .eq("user_id", userId)
-    .eq("assessment_id", assessmentId)
+    .update(requiredPayload);
+
+  if (assessmentId === "__all__") {
+    query = query.eq("user_id", userId);
+  } else {
+    query = query.eq("user_id", userId).eq("assessment_id", assessmentId);
+  }
+
+  const updateResponse = await query
     .select("id,status,session_id,result_id,completed_at,unblocked_at,updated_at")
     .maybeSingle();
 
   if (!updateResponse.error && updateResponse.data && updateResponse.data.id) {
-    addStep(summary, "candidate_assessments", "update", true, "Assignment reset to unblocked", 1);
+    addStep(summary, "candidate_assessments", "update", true, "Assignment reset to blocked", 1);
     return true;
   }
 
@@ -260,28 +261,7 @@ async function resetCandidateAssessmentRow(serviceClient, summary, userId, asses
     return false;
   }
 
-  const insertResponse = await serviceClient
-    .from("candidate_assessments")
-    .insert({
-      user_id: userId,
-      assessment_id: assessmentId,
-      status: "unblocked",
-      session_id: null,
-      result_id: null,
-      completed_at: null,
-      unblocked_at: timestamp,
-      created_at: timestamp,
-      updated_at: timestamp
-    })
-    .select("id,status,session_id,result_id,completed_at,unblocked_at,updated_at")
-    .maybeSingle();
-
-  if (insertResponse.error) {
-    addStep(summary, "candidate_assessments", "insert", false, insertResponse.error.message || "Assignment insert failed", null);
-    return false;
-  }
-
-  addStep(summary, "candidate_assessments", "insert", true, "Assignment created as unblocked", 1);
+  // If no row existed (all fields reset), nothing to do
   return true;
 }
 
@@ -296,20 +276,34 @@ async function dryRunOne(serviceClient, userId, assessmentId) {
   };
 
   const tempSummary = { steps: [] };
-  const sessionIds = await fetchSessionIds(serviceClient, tempSummary, userId, assessmentId);
+  const sessionIds = assessmentId === "__all__" ? [] : await fetchSessionIds(serviceClient, tempSummary, userId, assessmentId);
   summary.sessionIds = sessionIds;
 
-  summary.wouldDelete.answer_history = sessionIds.length > 0 ? await safeCount(serviceClient, "answer_history", [{ column: "session_id", op: "in", value: sessionIds }]) : 0;
-  summary.wouldDelete.question_timing = sessionIds.length > 0 ? await safeCount(serviceClient, "question_timing", [{ column: "session_id", op: "in", value: sessionIds }]) : 0;
-  summary.wouldDelete.candidate_personality_scores = sessionIds.length > 0 ? await safeCount(serviceClient, "candidate_personality_scores", [{ column: "session_id", op: "in", value: sessionIds }]) : 0;
-  summary.wouldDelete.responses = await safeCount(serviceClient, "responses", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
-  summary.wouldDelete.assessment_results = await safeCount(serviceClient, "assessment_results", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
-  summary.wouldDelete.assessment_sessions = await safeCount(serviceClient, "assessment_sessions", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
-  summary.wouldDelete.assessment_progress = await safeCount(serviceClient, "assessment_progress", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
-  summary.wouldDelete.assessment_violations = await safeCount(serviceClient, "assessment_violations", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
-  summary.wouldDelete.behavioral_metrics = await safeCount(serviceClient, "behavioral_metrics", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
-  summary.wouldDelete.assessment_reports = await safeCount(serviceClient, "assessment_reports", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
-  summary.wouldDelete.assessment_classifications = await safeCount(serviceClient, "assessment_classifications", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
+  if (assessmentId === "__all__") {
+    summary.wouldDelete.answer_history = 0;
+    summary.wouldDelete.question_timing = 0;
+    summary.wouldDelete.candidate_personality_scores = 0;
+    summary.wouldDelete.responses = await safeCount(serviceClient, "responses", [{ column: "user_id", value: userId }]);
+    summary.wouldDelete.assessment_results = await safeCount(serviceClient, "assessment_results", [{ column: "user_id", value: userId }]);
+    summary.wouldDelete.assessment_sessions = await safeCount(serviceClient, "assessment_sessions", [{ column: "user_id", value: userId }]);
+    summary.wouldDelete.assessment_progress = await safeCount(serviceClient, "assessment_progress", [{ column: "user_id", value: userId }]);
+    summary.wouldDelete.assessment_violations = await safeCount(serviceClient, "assessment_violations", [{ column: "user_id", value: userId }]);
+    summary.wouldDelete.behavioral_metrics = await safeCount(serviceClient, "behavioral_metrics", [{ column: "user_id", value: userId }]);
+    summary.wouldDelete.assessment_reports = await safeCount(serviceClient, "assessment_reports", [{ column: "user_id", value: userId }]);
+    summary.wouldDelete.assessment_classifications = await safeCount(serviceClient, "assessment_classifications", [{ column: "user_id", value: userId }]);
+  } else {
+    summary.wouldDelete.answer_history = sessionIds.length > 0 ? await safeCount(serviceClient, "answer_history", [{ column: "session_id", op: "in", value: sessionIds }]) : 0;
+    summary.wouldDelete.question_timing = sessionIds.length > 0 ? await safeCount(serviceClient, "question_timing", [{ column: "session_id", op: "in", value: sessionIds }]) : 0;
+    summary.wouldDelete.candidate_personality_scores = sessionIds.length > 0 ? await safeCount(serviceClient, "candidate_personality_scores", [{ column: "session_id", op: "in", value: sessionIds }]) : 0;
+    summary.wouldDelete.responses = await safeCount(serviceClient, "responses", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
+    summary.wouldDelete.assessment_results = await safeCount(serviceClient, "assessment_results", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
+    summary.wouldDelete.assessment_sessions = await safeCount(serviceClient, "assessment_sessions", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
+    summary.wouldDelete.assessment_progress = await safeCount(serviceClient, "assessment_progress", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
+    summary.wouldDelete.assessment_violations = await safeCount(serviceClient, "assessment_violations", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
+    summary.wouldDelete.behavioral_metrics = await safeCount(serviceClient, "behavioral_metrics", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
+    summary.wouldDelete.assessment_reports = await safeCount(serviceClient, "assessment_reports", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
+    summary.wouldDelete.assessment_classifications = await safeCount(serviceClient, "assessment_classifications", [{ column: "user_id", value: userId }, { column: "assessment_id", value: assessmentId }]);
+  }
 
   return summary;
 }
@@ -323,6 +317,36 @@ async function resetOne(serviceClient, userId, assessmentId) {
     steps: []
   };
 
+  // Handle the "__all__" placeholder — wipe EVERYTHING for this user
+  if (assessmentId === "__all__") {
+    await safeDelete(serviceClient, summary, "answer_history", [{ column: "user_id", value: userId }], "All answer history cleared", false);
+    await safeDelete(serviceClient, summary, "question_timing", [{ column: "user_id", value: userId }], "All question timing cleared", false);
+    await safeDelete(serviceClient, summary, "candidate_personality_scores", [{ column: "user_id", value: userId }], "All personality scores cleared", false);
+    await safeDelete(serviceClient, summary, "responses", [{ column: "user_id", value: userId }], "All responses cleared", false);
+    await safeDelete(serviceClient, summary, "assessment_results", [{ column: "user_id", value: userId }], "All assessment results cleared", false);
+    await safeDelete(serviceClient, summary, "assessment_violations", [{ column: "user_id", value: userId }], "All violations cleared", false);
+    await safeDelete(serviceClient, summary, "assessment_progress", [{ column: "user_id", value: userId }], "All progress cleared", false);
+    await safeDelete(serviceClient, summary, "behavioral_metrics", [{ column: "user_id", value: userId }], "All behavioral metrics cleared", false);
+    await safeDelete(serviceClient, summary, "assessment_reports", [{ column: "user_id", value: userId }], "All reports cleared", false);
+    await safeDelete(serviceClient, summary, "assessment_classifications", [{ column: "user_id", value: userId }], "All classifications cleared", false);
+    await safeDelete(serviceClient, summary, "assessment_sessions", [{ column: "user_id", value: userId }], "All sessions cleared", false);
+    await safeDelete(serviceClient, summary, "candidate_assessments", [{ column: "user_id", value: userId }], "All assignments cleared", false);
+    
+    // Reset the candidate profile itself
+    try {
+      await serviceClient
+        .from("candidate_profiles")
+        .update({ supervisor_id: null, updated_at: nowIso() })
+        .eq("id", userId);
+    } catch (e) {
+      // supervisor_id column may not exist; skip safely
+    }
+
+    summary.reset = true;
+    return summary;
+  }
+
+  // Standard per-assessment reset
   const sessionIds = await fetchSessionIds(serviceClient, summary, userId, assessmentId);
 
   if (sessionIds.length > 0) {
@@ -427,7 +451,33 @@ export default async function handler(req, res) {
     const body = req.body || {};
     const dryRun = body.dryRun === true;
     const confirmBulkReset = body.confirmBulkReset === true;
-    const items = dedupeItems(body.items || body.resetItems || []);
+    
+    // Support both granular items AND candidate-level bulk reset
+    let items = dedupeItems(body.items || body.resetItems || []);
+
+    if (items.length === 0 && Array.isArray(body.candidateIds) && body.candidateIds.length > 0) {
+      // Fetch all assessments for the given candidates
+      const { data: assignments, error: assignError } = await serviceClient
+        .from("candidate_assessments")
+        .select("user_id, assessment_id")
+        .in("user_id", body.candidateIds);
+
+      if (assignError) {
+        return res.status(500).json({ success: false, error: "fetch_failed", message: assignError.message });
+      }
+
+      const builtItems = safeArray(assignments).map((row) => ({
+        userId: row.user_id,
+        assessmentId: row.assessment_id
+      }));
+
+      items = dedupeItems(builtItems);
+
+      // If the candidate has no assignments, use the "__all__" placeholder to wipe everything
+      if (items.length === 0) {
+        items = body.candidateIds.map((id) => ({ userId: id, assessmentId: "__all__" }));
+      }
+    }
 
     if (items.length === 0) {
       return res.status(400).json({ success: false, error: "no_items", message: "No valid reset items provided." });
