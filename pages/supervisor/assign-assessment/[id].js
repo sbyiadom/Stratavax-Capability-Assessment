@@ -1,10 +1,4 @@
 // pages/supervisor/assign-assessment/[id].js
-// Phase 7A: candidate lookup, assessments list, and assignment reads/writes
-// moved to /api/supervisor/candidate-assignments (server-side, service role).
-// Removed localStorage fallback in checkAuth — modern sessions always come
-// from supabase.auth. Writes go through assign_candidate_assessments() RPC
-// so insert + delete run atomically.
-
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import Link from "next/link";
@@ -75,8 +69,9 @@ function getTypeColors(code, assessmentType) {
 
 function getStatusStyle(status) {
   if (status === "completed") return { label: "Completed", icon: "✓", color: "#027a48", bg: "#ecfdf3" };
-  if (status === "unblocked") return { label: "Ready", icon: "↗", color: "#175cd3", bg: "#eff8ff" };
+  if (status === "unblocked") return { label: "Assigned — Awaiting Start", icon: "↗", color: "#175cd3", bg: "#eff8ff" };
   if (status === "blocked") return { label: "Blocked", icon: "●", color: "#c2410c", bg: "#fff7ed" };
+  if (status === "in_progress") return { label: "In Progress", icon: "◐", color: "#f59e0b", bg: "#fff3e0" };
   if (status) return { label: normalizeTypeName(status), icon: "•", color: "#475467", bg: "#f2f4f7" };
   return { label: "Not Assigned", icon: "○", color: "#667085", bg: "#f2f4f7" };
 }
@@ -510,7 +505,7 @@ export default function AssignAssessment() {
               <option value="assigned">Assigned</option>
               <option value="not-assigned">Not Assigned</option>
               <option value="completed">Completed</option>
-              <option value="ready">Ready</option>
+              <option value="ready">Assigned (Not Started)</option>
               <option value="blocked">Blocked</option>
             </select>
 
