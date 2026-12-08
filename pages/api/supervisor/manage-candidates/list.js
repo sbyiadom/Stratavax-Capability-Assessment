@@ -13,6 +13,12 @@
 // Auth is delegated to utils/apiAuth.js (authorizeRequest), which handles
 // bearer token extraction, token validation, role resolution, and
 // active-account checks uniformly across the supervisor/admin surface.
+//
+// Fix (2026-12):
+//   totalAssessments now counts BOTH assignments (candidate_assessments) and
+//   results (assessment_results), taking the larger of the two. This ensures
+//   a supervisor who assigns 1 assessment to a candidate who hasn't started
+//   sees 0/1, not 0/0.
 
 import { authorizeRequest } from '../../../../utils/apiAuth';
 
@@ -115,15 +121,16 @@ export default async function handler(req, res) {
       return (a.email || '').localeCompare(b.email || '');
     });
 
-    // ---- Assessment counts, chunked ----
+    // ---- Assessment counts (results + assignments), chunked ----
     const countsByCandidate = {};
     const candidateIds = candidates.map((c) => c.id);
 
     if (candidateIds.length > 0) {
+      // 1) Fetch results (completed attempts)
       for (const slice of chunk(candidateIds, CHUNK_SIZE)) {
         const { data: resultRows, error: resultError } = await serviceClient
           .from('assessment_results')
-          .select('user_id, completed_at')
+          .select('user_id, assessment_id, completed_at')
           .in('user_id', slice);
 
         if (resultError) {
@@ -137,15 +144,41 @@ export default async function handler(req, res) {
         (resultRows || []).forEach((row) => {
           const key = row.user_id;
           if (!key) return;
-          if (!countsByCandidate[key]) countsByCandidate[key] = { total: 0, completed: 0 };
-          countsByCandidate[key].total += 1;
+          if (!countsByCandidate[key]) countsByCandidate[key] = { assigned: 0, results: 0, completed: 0 };
+          countsByCandidate[key].results += 1;
           if (row.completed_at) countsByCandidate[key].completed += 1;
+        });
+      }
+
+      // 2) Fetch assignments (what's been pushed to the candidate)
+      for (const slice of chunk(candidateIds, CHUNK_SIZE)) {
+        const { data: assignRows, error: assignError } = await serviceClient
+          .from('candidate_assessments')
+          .select('user_id, assessment_id')
+          .in('user_id', slice);
+
+        if (assignError) {
+          logError('candidate_assessments chunk', assignError, {
+            chunkSize: slice.length,
+            totalCandidates: candidateIds.length,
+          });
+          continue;
+        }
+
+        (assignRows || []).forEach((row) => {
+          const key = row.user_id;
+          if (!key) return;
+          if (!countsByCandidate[key]) countsByCandidate[key] = { assigned: 0, results: 0, completed: 0 };
+          countsByCandidate[key].assigned += 1;
         });
       }
     }
 
+    // Merge: total = max(assigned, results) so a supervisor sees 0/1 (not 0/0)
+    // when they've assigned one assessment the candidate hasn't started yet.
     const enriched = candidates.map((c) => {
-      const counts = countsByCandidate[c.id] || { total: 0, completed: 0 };
+      const counts = countsByCandidate[c.id] || { assigned: 0, results: 0, completed: 0 };
+      const total = Math.max(counts.assigned, counts.results);
       return {
         id: c.id,
         full_name: c.full_name || '',
@@ -153,7 +186,7 @@ export default async function handler(req, res) {
         university: c.university || '',
         programme: c.programme || '',
         created_at: c.created_at || null,
-        totalAssessments: counts.total,
+        totalAssessments: total,
         completedAssessments: counts.completed,
       };
     });
