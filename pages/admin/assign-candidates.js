@@ -161,8 +161,12 @@ export default function AssignCandidates() {
     }
   }
 
+  // ============================================================
+  // FILTER + SORT: Assigned candidates float to top
+  // ============================================================
   function filteredCandidates() {
     let filtered = [...candidates];
+    
     if (filterSupervisor === "unassigned") {
       filtered = filtered.filter((candidate) => {
         const multi = selectedSupervisors[candidate.id] || [];
@@ -174,6 +178,7 @@ export default function AssignCandidates() {
         return candidate.supervisor_id === filterSupervisor || multi.includes(filterSupervisor);
       });
     }
+
     if (searchTerm.trim()) {
       const term = searchTerm.toLowerCase().trim();
       filtered = filtered.filter((candidate) => 
@@ -182,6 +187,23 @@ export default function AssignCandidates() {
         cleanText(candidate.phone).toLowerCase().includes(term)
       );
     }
+
+    // Sort: assigned candidates first, then alphabetical by name
+    filtered.sort((a, b) => {
+      const aMulti = selectedSupervisors[a.id] || [];
+      const bMulti = selectedSupervisors[b.id] || [];
+      
+      const aIsAssigned = !!(a.supervisor_id || aMulti.length > 0);
+      const bIsAssigned = !!(b.supervisor_id || bMulti.length > 0);
+
+      if (aIsAssigned && !bIsAssigned) return -1;
+      if (!aIsAssigned && bIsAssigned) return 1;
+
+      const aName = cleanText(a.full_name).toLowerCase();
+      const bName = cleanText(b.full_name).toLowerCase();
+      return aName.localeCompare(bName);
+    });
+
     return filtered;
   }
 
@@ -343,6 +365,47 @@ export default function AssignCandidates() {
     }
   }
 
+  async function handleBulkReset() {
+    if (selectedCandidateIds.length === 0) return setMessage({ type: "error", text: "No candidates selected." });
+
+    if (!window.confirm(`Are you sure you want to CLEAR ALL REPORTS AND ASSESSMENTS for ${selectedCandidateIds.length} candidate(s)?\n\nThis will wipe their scores, sessions, and reports. They will need to start from scratch. This cannot be undone.`)) {
+      return;
+    }
+
+    try {
+      setBulkUnassigning(true);
+      setMessage({ type: "", text: "" });
+
+      const { data: session } = await supabase.auth.getSession();
+      const token = session?.session?.access_token;
+      if (!token) throw new Error("Not authenticated");
+
+      const response = await fetch("/api/supervisor/bulk-reset-assessments", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          candidateIds: selectedCandidateIds,
+          confirmBulkReset: true
+        })
+      });
+
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || result.error || "Failed to reset candidates.");
+      }
+
+      setMessage({ type: "success", text: `Successfully cleared all reports for ${selectedCandidateIds.length} candidate(s).` });
+      setSelectedCandidateIds([]);
+      await fetchData();
+      clearMessageAfterDelay();
+    } catch (error) {
+      console.error("Bulk reset error:", error);
+      setMessage({ type: "error", text: "Failed to reset candidates: " + getReadableError(error) });
+    } finally {
+      setBulkUnassigning(false);
+    }
+  }
+
   async function handleEmailBulkAssign() {
     const emails = parseEmailList(emailInput);
     if (emails.length === 0) return setMessage({ type: "error", text: "No valid email addresses found." });
@@ -480,7 +543,7 @@ export default function AssignCandidates() {
           </div>
           <div style={{ flex: "1 1 200px" }}>
             <select value={filterSupervisor} onChange={(event) => setFilterSupervisor(event.target.value)} style={styles.filterSelect}>
-              <option value="all">All Candidates</option>
+              <option value="all">All Candidates (Assigned First)</option>
               <option value="unassigned">Unassigned Only</option>
               {supervisors.map((supervisor) => (
                 <option key={supervisor.id} value={supervisor.id}>Assigned to: {supervisor.full_name || supervisor.email}</option>
@@ -566,6 +629,9 @@ export default function AssignCandidates() {
                   <button onClick={() => setSelectedCandidateIds([])} style={styles.multiToggleButton}>Clear Selection</button>
                   <button onClick={handleBulkUnassign} disabled={bulkUnassigning} style={{ ...styles.bulkButton, background: "#b91c1c", opacity: bulkUnassigning ? 0.5 : 1 }}>
                     {bulkUnassigning ? "Unassigning..." : `Unassign All (${selectedCandidateIds.length})`}
+                  </button>
+                  <button onClick={handleBulkReset} disabled={bulkUnassigning} style={{ ...styles.bulkButton, background: "#f59e0b", opacity: bulkUnassigning ? 0.5 : 1 }}>
+                    {bulkUnassigning ? "Resetting..." : `🔄 Reset Reports (${selectedCandidateIds.length})`}
                   </button>
                 </div>
               )}
