@@ -1,7 +1,8 @@
 // pages/api/admin/analytics/funnel.js
 // Phase 6 Extension: Assessment Completion Funnel Analytics.
-// Phase 9 (2026-11-14): Smarter engagement time calc — excludes
-//   sessions with < 60s tracked time (broken legacy data).
+// Phase 9: Smarter engagement time calc — excludes sessions with < 60s tracked time.
+// FIX: Adds "never started" bucket to abandonment chart so it's not empty
+//      when the sample is small.
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -11,7 +12,6 @@ const supabaseAdmin = createClient(
   { auth: { persistSession: false, autoRefreshToken: false } }
 );
 
-// Adjust this if you deploy to a different date
 const CLEAN_DATA_CUTOFF = "2026-08-01T00:00:00Z";
 
 async function checkAdminAccess(supabaseAdmin, userId, userMetadata) {
@@ -21,7 +21,6 @@ async function checkAdminAccess(supabaseAdmin, userId, userMetadata) {
     .select("role, is_active")
     .eq("id", userId)
     .maybeSingle();
-
   if (supervisorProfile?.role === "admin" && supervisorProfile?.is_active !== false) isAdmin = true;
   if (!isAdmin && userMetadata?.role === "admin") isAdmin = true;
   return isAdmin;
@@ -34,7 +33,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    // 1. Auth
     const token = req.headers.authorization?.replace("Bearer ", "");
     if (!token) return res.status(401).json({ success: false, error: "Unauthorized" });
 
@@ -44,7 +42,6 @@ export default async function handler(req, res) {
     const isAdmin = await checkAdminAccess(supabaseAdmin, userData.user.id, userData.user.user_metadata);
     if (!isAdmin) return res.status(403).json({ success: false, error: "Admin access required" });
 
-    // 2. Fetch all sessions (excluding legacy pre-Phase-8 data)
     const { data: sessions, error: sessErr } = await supabaseAdmin
       .from("assessment_sessions")
       .select("id, status, started_at, completed_at, time_spent_seconds, total_time_spent, current_question_index, total_questions, answered_questions, assessment_id, assessment_type_id")
@@ -57,17 +54,14 @@ export default async function handler(req, res) {
 
     const cleanSessions = sessions || [];
 
-    // 3. Compute the funnel
     const totalStarted = cleanSessions.length;
     const completed = cleanSessions.filter(s => s.status === "completed");
     const inProgress = cleanSessions.filter(s => s.status === "in_progress");
-    const abandoned = cleanSessions.filter(s => s.status === "in_progress" &&
-      s.started_at && new Date(s.started_at) < new Date(Date.now() - 24 * 60 * 60 * 1000));
+    const abandoned = cleanSessions.filter(s => s.status === "in_progress" && s.started_at && new Date(s.started_at) < new Date(Date.now() - 24 * 60 * 60 * 1000));
     const completedCount = completed.length;
     const inProgressCount = inProgress.length;
     const completionRate = totalStarted > 0 ? ((completedCount / totalStarted) * 100).toFixed(1) : 0;
 
-    // 4. Abandonment map — where do candidates stop?
     const stopPositions = {};
     inProgress.forEach(s => {
       const idx = s.current_question_index || 0;
@@ -78,7 +72,7 @@ export default async function handler(req, res) {
       }
     });
 
-    const abandonmentChart = Object.keys(stopPositions)
+    let abandonmentChart = Object.keys(stopPositions)
       .sort((a, b) => {
         const numA = parseInt(a.replace(/[^\d]/g, ""), 10);
         const numB = parseInt(b.replace(/[^\d]/g, ""), 10);
@@ -86,41 +80,30 @@ export default async function handler(req, res) {
       })
       .map(label => ({ range: label, count: stopPositions[label] }));
 
-    // 5. Engagement time
-    // Uses time_spent_seconds (correct for new sessions after Phase 9)
-    // OR total_time_spent (mostly correct for pre-fix sessions).
-    // EXCLUDES sessions with both < 60s (broken tracking).
+    // NEW: bucket for candidates who never even reached question 1
+    const neverStarted = inProgress.filter(s => (s.current_question_index || 0) === 0).length;
+    if (neverStarted > 0) {
+      abandonmentChart.unshift({ range: 'Never Started', count: neverStarted });
+    }
+
     const sessionsWithValidTime = completed.filter(s => {
-      const seconds = Math.max(
-        Number(s.time_spent_seconds) || 0,
-        Number(s.total_time_spent) || 0
-      );
+      const seconds = Math.max(Number(s.time_spent_seconds) || 0, Number(s.total_time_spent) || 0);
       return seconds >= 60;
     });
 
     const avgEngagementSeconds = sessionsWithValidTime.length > 0
-      ? sessionsWithValidTime.reduce((sum, s) => {
-          return sum + Math.max(
-            Number(s.time_spent_seconds) || 0,
-            Number(s.total_time_spent) || 0
-          );
-        }, 0) / sessionsWithValidTime.length
+      ? sessionsWithValidTime.reduce((sum, s) => sum + Math.max(Number(s.time_spent_seconds) || 0, Number(s.total_time_spent) || 0), 0) / sessionsWithValidTime.length
       : 0;
 
     const avgEngagementMinutes = (avgEngagementSeconds / 60).toFixed(1);
 
-    // 6. Data health
     const sessionsWithZeroTime = completed.filter(s => {
-      const seconds = Math.max(
-        Number(s.time_spent_seconds) || 0,
-        Number(s.total_time_spent) || 0
-      );
+      const seconds = Math.max(Number(s.time_spent_seconds) || 0, Number(s.total_time_spent) || 0);
       return seconds < 60;
     }).length;
 
     const dataHealthWarning = completed.length > 0 && (sessionsWithZeroTime / completed.length) > 0.1;
 
-    // 7. Return
     return res.status(200).json({
       success: true,
       funnel: {
