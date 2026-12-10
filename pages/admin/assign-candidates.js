@@ -647,6 +647,10 @@ export default function AssignCandidates() {
                         const supervisorIds = selectedSupervisors[candidate.id] || [];
                         const supervisorNames = [...new Set(supervisorIds.map(id => supervisors.find(s => s.id === id)?.full_name || id))];
 
+                        // Hide the dropdown by default if they already have supervisors
+                        const [isEditing, setIsEditing] = useState(false);
+                        const hasAssignments = supervisorNames.length > 0;
+
                         return (
                           <tr key={candidate.id} style={styles.tableRow}>
                             <td style={styles.tableCell}>
@@ -686,26 +690,38 @@ export default function AssignCandidates() {
                             </td>
                             <td style={styles.tableCell}>
                               <div style={styles.assignContainer}>
-                                {!isMultiSelect ? (
-                                  <div style={styles.singleSelectMode}>
-                                    <select value={candidateSelectedSupervisors[0] || ""} onChange={(e) => handleSingleSelectChange(candidate.id, e.target.value)} style={styles.assignSelect}>
-                                      <option value="">Select Supervisor</option>
-                                      {supervisors.map((s) => <option key={s.id} value={s.id}>{s.full_name || s.email}</option>)}
-                                    </select>
-                                    <button onClick={() => toggleMultiSelect(candidate.id)} style={styles.multiToggleButton}>Multiple</button>
+                                {hasAssignments && !isEditing ? (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', height: '36px' }}>
+                                    <span style={{ fontSize: '13px', color: '#64748b' }}>Assigned</span>
+                                    <button onClick={() => setIsEditing(true)} style={styles.multiToggleButton}>Edit</button>
                                   </div>
                                 ) : (
-                                  <div style={styles.multiSelectMode}>
-                                    <div style={styles.checkboxGroup}>
-                                      {supervisors.map((s) => (
-                                        <label key={s.id} style={styles.checkboxLabel}>
-                                          <input type="checkbox" checked={candidateSelectedSupervisors.includes(s.id)} onChange={() => handleSupervisorToggle(candidate.id, s.id)} style={styles.checkbox} />
-                                          {s.full_name || s.email}
-                                        </label>
-                                      ))}
-                                    </div>
-                                    <button onClick={() => toggleMultiSelect(candidate.id)} style={styles.multiToggleButton}>Single</button>
-                                  </div>
+                                  <>
+                                    {!isMultiSelect ? (
+                                      <div style={styles.singleSelectMode}>
+                                        <select value={candidateSelectedSupervisors[0] || ""} onChange={(e) => handleSingleSelectChange(candidate.id, e.target.value)} style={styles.assignSelect}>
+                                          <option value="">Select Supervisor</option>
+                                          {supervisors.map((s) => <option key={s.id} value={s.id}>{s.full_name || s.email}</option>)}
+                                        </select>
+                                        <button onClick={() => toggleMultiSelect(candidate.id)} style={styles.multiToggleButton}>Multiple</button>
+                                      </div>
+                                    ) : (
+                                      <div style={styles.multiSelectMode}>
+                                        <div style={styles.checkboxGroup}>
+                                          {supervisors.map((s) => (
+                                            <label key={s.id} style={styles.checkboxLabel}>
+                                              <input type="checkbox" checked={candidateSelectedSupervisors.includes(s.id)} onChange={() => handleSupervisorToggle(candidate.id, s.id)} style={styles.checkbox} />
+                                              {s.full_name || s.email}
+                                            </label>
+                                          ))}
+                                        </div>
+                                        <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+                                          <button onClick={() => toggleMultiSelect(candidate.id)} style={styles.multiToggleButton}>Single</button>
+                                          {hasAssignments && <button onClick={() => setIsEditing(false)} style={styles.multiToggleButton}>Close</button>}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </>
                                 )}
                               </div>
                             </td>
