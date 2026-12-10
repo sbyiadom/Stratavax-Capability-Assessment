@@ -1,22 +1,6 @@
 // components/reports/StratavaxReport.js
-// FIXED: Derive strengths/weaknesses from category scores
-// Phase 6: Added CompetencyReport section (reads result.competencySummary)
-// Phase 6.5: Replaced top stat cards with supervisor-relevant metrics.
-// Phase 7E (2026-09-30): overallScore now reads result.percentage_score verbatim.
-// Phase 7J (2026-10-02): Section cards now read from utils/sectionNarratives.
-// Phase 7K (2026-10-02): Header adjustments + commentary threshold fixes.
-// Phase 7L (2026-10-02): Risk level resolution delegated to utils/resolveRiskLevel.
-// Phase 8 (2026-10-03): Interpretive upgrade.
-//   - Band definitions panel added ("How to read this report").
-//   - Norm context statement added under the Executive Summary.
-//   - Strengths and Development Areas section added.
-//   - Glossary section added.
-//   - Report ID and generation timestamp added to header.
-//   - Print stylesheet embedded.
-//   - Local getLevelLabel/getLevelColor/getGrade removed; now sourced from
-//     utils/scoring.getClassificationDetailsFromPercentage.
-//   - CompetencyReport conditionally rendered when result.competencySummary
-//     is present. The import existed before but was never used.
+// FIXED: properly reads the percentage field from categoryScores JSON
+// instead of defaulting to 100%.
 
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabase/client';
@@ -99,9 +83,6 @@ function safeArray(value) {
   return Array.isArray(value) ? value : [];
 }
 
-// ============================================================
-// BAND LOOKUPS — sourced from utils/scoring, no local table.
-// ============================================================
 function getLevelLabel(score) {
   return getClassificationDetailsFromPercentage(score).label;
 }
@@ -131,47 +112,29 @@ function formatDateTime(dateString) {
   } catch { return 'N/A'; }
 }
 
-// ============================================================
-// BAND DEFINITIONS — what the reader needs to interpret the score.
-// Derived from the same PERFORMANCE_BANDS the rest of the platform uses.
-// ============================================================
 function getBandDefinitions() {
   return PERFORMANCE_BANDS.map((band) => ({
     key: band.key,
     label: band.label,
-    range: band.max >= 100
-      ? `${band.min}% and above`
-      : `${band.min}–${Math.floor(band.max)}%`,
+    range: band.max >= 100 ? `${band.min}% and above` : `${band.min}–${Math.floor(band.max)}%`,
     description: band.description,
     color: band.color,
     bg: band.bg,
-  })).reverse(); // show highest band first
+  })).reverse();
 }
 
-// ============================================================
-// TYPE DETECTION
-// ============================================================
 function detectReportType(result, assessment) {
-  const typeCode =
-    assessment?.assessment_type?.code ||
-    assessment?.assessmentType?.code ||
-    assessment?.type_code ||
-    result?.assessment_type_code ||
-    result?.assessmentTypeCode ||
-    null;
-
+  const typeCode = assessment?.assessment_type?.code || assessment?.assessmentType?.code || assessment?.type_code || result?.assessment_type_code || result?.assessmentTypeCode || null;
   if (typeCode) {
     if (typeCode === 'cognitive') return 'cognitive';
     if (typeCode === 'performance') return 'performance';
     if (typeCode === 'behavioral' || typeCode === 'cultural') return 'behavioral';
     return 'behavioral';
   }
-
   const title = String(assessment?.title || result?.assessmentName || '').toLowerCase();
   if (title.includes('cognitive')) return 'cognitive';
   if (title.includes('performance')) return 'performance';
   if (title.includes('behavioral') || title.includes('cultural')) return 'behavioral';
-
   return 'behavioral';
 }
 
@@ -180,7 +143,6 @@ function detectReportType(result, assessment) {
 // ============================================================
 const styles = {
   container: { maxWidth: '1200px', margin: '0 auto', padding: '20px', fontFamily: 'system-ui, -apple-system, sans-serif' },
-  backButton: { padding: '8px 16px', background: 'transparent', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', color: '#475569', marginBottom: '20px' },
   loadingContainer: { textAlign: 'center', padding: '40px', color: '#64748b' },
   header: { background: 'linear-gradient(135deg, #0b2a4e 0%, #1b4a7a 100%)', borderRadius: '12px', padding: '24px 30px', color: 'white', marginBottom: '24px' },
   title: { fontSize: '24px', fontWeight: '700', margin: '0 0 16px 0' },
@@ -201,8 +163,6 @@ const styles = {
   summaryBox: { background: '#f8fafc', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7' },
   summaryText: { fontSize: '15px', lineHeight: '1.7', color: '#1a202c', margin: 0 },
   disclaimer: { background: '#eff6ff', padding: '14px 20px', borderRadius: '10px', border: '1px solid #bfdbfe', fontSize: '13px', color: '#1e40af', lineHeight: 1.6, marginTop: '12px' },
-
-  // Band definitions panel
   bandPanel: { background: '#f8fafc', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7', marginTop: '16px' },
   bandPanelTitle: { fontSize: '14px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 4px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
   bandPanelSub: { fontSize: '13px', color: '#64748b', margin: '0 0 14px 0' },
@@ -211,8 +171,6 @@ const styles = {
   bandChip: { display: 'inline-block', padding: '3px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: '700', whiteSpace: 'nowrap', flexShrink: 0 },
   bandText: { fontSize: '13px', color: '#334155', lineHeight: 1.5 },
   bandRange: { fontSize: '12px', color: '#94a3b8', fontWeight: '500' },
-
-  // Strengths / development section
   splitGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' },
   splitCard: { background: 'white', padding: '18px 22px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
   splitCardTitle: { fontSize: '13px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 4px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
@@ -222,13 +180,10 @@ const styles = {
   splitItemName: { color: '#1e293b', fontWeight: '500' },
   splitItemScore: { fontWeight: '700', fontSize: '15px' },
   splitEmpty: { fontSize: '13px', color: '#94a3b8', fontStyle: 'italic', margin: 0 },
-
-  // Glossary
   glossaryBox: { background: '#f8fafc', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7' },
   glossaryItem: { marginBottom: '14px' },
   glossaryTerm: { fontSize: '13px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 4px 0' },
   glossaryDef: { fontSize: '13px', color: '#475569', lineHeight: 1.6, margin: 0 },
-
   sectionCardGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '18px' },
   sectionCard: { background: 'white', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', overflow: 'hidden' },
   sectionCardHeader: { padding: '18px 22px 14px 22px', borderBottom: '1px solid #f1f5f9' },
@@ -244,7 +199,6 @@ const styles = {
   sectionCardDefinition: { fontSize: '13px', color: '#64748b', lineHeight: 1.6, margin: '0 0 14px 0', fontStyle: 'italic' },
   sectionCardSummary: { fontSize: '14px', color: '#1e293b', lineHeight: 1.65, margin: '0 0 14px 0' },
   sectionCardImplication: { fontSize: '13px', color: '#334155', lineHeight: 1.6, margin: 0, padding: '12px 14px', background: '#f8fafc', borderRadius: '8px', borderLeft: '3px solid #6366f1' },
-
   strengthGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' },
   strengthCard: { background: 'white', padding: '16px 20px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
   strengthHeader: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' },
@@ -253,7 +207,6 @@ const styles = {
   strengthScore: { fontSize: '18px', fontWeight: '700' },
   strengthDescription: { fontSize: '14px', lineHeight: '1.6', color: '#334155', margin: '0 0 6px 0' },
   strengthNote: { fontSize: '13px', color: '#475569', margin: 0, fontStyle: 'italic' },
-
   developmentGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' },
   developmentCard: { background: 'white', padding: '16px 20px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
   developmentHeader: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' },
@@ -262,7 +215,6 @@ const styles = {
   developmentScore: { fontSize: '18px', fontWeight: '700' },
   developmentDescription: { fontSize: '14px', lineHeight: '1.6', color: '#334155', margin: '0 0 6px 0' },
   developmentNote: { fontSize: '13px', color: '#475569', margin: 0, fontStyle: 'italic' },
-
   recommendationGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' },
   recommendationCard: { background: 'white', padding: '16px 20px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
   recommendationHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' },
@@ -298,7 +250,6 @@ const styles = {
   noBehavioralData: { textAlign: 'center', padding: '30px 20px', color: '#64748b' },
   noBehavioralSubtext: { fontSize: '13px', color: '#94a3b8', marginTop: '8px' },
   loadingBehavioral: { textAlign: 'center', padding: '20px', color: '#64748b' },
-
   performanceSplit: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' },
   performanceBlock: { background: 'white', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
   performanceBlockTitle: { fontSize: '15px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 6px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
@@ -309,9 +260,6 @@ const styles = {
   performanceBlockBarFill: { height: '100%', borderRadius: '4px', transition: 'width 0.5s ease' },
 };
 
-// ============================================================
-// COMPONENT
-// ============================================================
 export default function StratavaxReport({
   result,
   candidate,
@@ -332,10 +280,7 @@ export default function StratavaxReport({
   const behavioralMatrix = extractedMatrix ?? propBehavioralMatrix ?? localBehavioralMatrix ?? null;
   const loadingBehavioral = propLoadingBehavioral ?? localLoadingBehavioral ?? false;
 
-  const hasBehavioralData = behavioralMatrix !== null &&
-                            behavioralMatrix !== undefined &&
-                            typeof behavioralMatrix === 'object' &&
-                            Object.keys(behavioralMatrix).length > 0;
+  const hasBehavioralData = behavioralMatrix !== null && behavioralMatrix !== undefined && typeof behavioralMatrix === 'object' && Object.keys(behavioralMatrix).length > 0;
 
   const getBehavioralValue = (key, fallback = '0') => {
     if (!hasBehavioralData) return fallback;
@@ -406,8 +351,10 @@ export default function StratavaxReport({
 
   const getCategoryPercentage = (item) => {
     if (!item) return 0;
+    // FIX: Prefer explicit percentage field, then calculate from earned/max
     const explicit = safeNumber(item.percentage ?? item.percentage_score, NaN);
     if (Number.isFinite(explicit)) return Math.max(0, Math.min(100, explicit));
+    
     const earned = safeNumber(item.score ?? item.earned, NaN);
     const maximum = safeNumber(item.maxScore ?? item.max_score ?? item.max ?? item.maxPossible ?? item.total, NaN);
     if (Number.isFinite(earned) && Number.isFinite(maximum) && maximum > 0) {
@@ -425,11 +372,7 @@ export default function StratavaxReport({
     }))
     .filter((item) => item.category && item.category !== '');
 
-  // Phase 8: weakest-first ordering. Supervisors act on the weakest areas
-  // first, so those belong at the top of Section Analysis.
-  const sortedSections = [...normalizedCategoryScores].sort((a, b) => {
-    return (a.percentage || 0) - (b.percentage || 0);
-  });
+  const sortedSections = [...normalizedCategoryScores].sort((a, b) => (a.percentage || 0) - (b.percentage || 0));
 
   const strengths = normalizedCategoryScores
     .filter(item => item.percentage >= 75)
@@ -440,18 +383,11 @@ export default function StratavaxReport({
     .sort((a, b) => a.percentage - b.percentage);
 
   const recommendations = safeArray(result.recommendations || []);
-
-  // Phase 8: overall score now sourced from the shared resolver. Handles
-  // the case where result.percentage_score is missing but category data
-  // exists, and gives us the band/color/label from utils/scoring.
   const scoreInfo = calculateResultScore(result);
   const overallScore = scoreInfo.percentage;
   const classification = scoreInfo.classification || safeText(result.classification || 'Standard Profile');
 
-  const riskLevel = safeText(
-    resolveRiskLevel(result, reportData, reportData?.proctoring || result?.proctoring_data),
-    'Not available'
-  );
+  const riskLevel = safeText(resolveRiskLevel(result, reportData, reportData?.proctoring || result?.proctoring_data), 'Not available');
 
   const candidateName = safeText(candidate?.full_name || result.candidateName || 'Candidate');
   const candidateEmail = safeText(candidate?.email || result.candidateEmail || '');
@@ -472,7 +408,6 @@ export default function StratavaxReport({
     return { band, summary, implication, definition };
   };
 
-  // ---------- Executive summary with profile shape + integrity ----------
   const generateExecutiveSummary = () => {
     const strengthNames = strengths.slice(0, 3).map(s => s.category || s.name || '');
     const weaknessNames = weaknesses.slice(0, 2).map(w => w.category || w.name || '');
@@ -512,7 +447,6 @@ export default function StratavaxReport({
     return summary;
   };
 
-  // ---------- Profile shape descriptor ----------
   const getProfileShape = () => {
     if (normalizedCategoryScores.length < 2) return null;
     const percentages = normalizedCategoryScores.map(s => s.percentage);
@@ -525,10 +459,8 @@ export default function StratavaxReport({
     return { label: 'Spiky profile', note: 'performance varies significantly across sections' };
   };
 
-  // ---------- Band definitions for the panel ----------
   const bandDefs = getBandDefinitions();
 
-  // ---------- Behavioral matrix render ----------
   const renderBehavioralSection = () => {
     if (loadingBehavioral) return <div style={styles.loadingBehavioral}><p>Loading behavioral data...</p></div>;
     if (!hasBehavioralData) {
@@ -667,7 +599,6 @@ export default function StratavaxReport({
     );
   };
 
-  // ---------- Performance split ----------
   const renderPerformanceSplit = () => {
     const poSections = [
       'Achievement Orientation', 'Initiative', 'Persistence', 'Self-Management',
@@ -724,7 +655,6 @@ export default function StratavaxReport({
     );
   };
 
-  // ---------- Section card renderer ----------
   const renderSectionCard = (section, index) => {
     const name = section.category;
     const percentage = section.percentage;
@@ -767,12 +697,10 @@ export default function StratavaxReport({
     );
   };
 
-  // ---------- Render ----------
   const profileShape = getProfileShape();
 
   return (
     <div style={styles.container}>
-      {/* Phase 8: embedded print stylesheet. Keeps cards whole, hides controls. */}
       <style>{`
         @media print {
           .no-print { display: none !important; }
@@ -906,7 +834,6 @@ export default function StratavaxReport({
           <p style={styles.summaryText}>{generateExecutiveSummary()}</p>
         </div>
 
-        {/* Phase 8: norm context + profile shape + integrity summary */}
         <div style={styles.disclaimer}>
           <strong>How to read this report:</strong> Scores are <em>criterion-referenced</em> — they represent the proportion of available points the candidate earned. They are not normed against a reference population, so a score of 65% means the candidate demonstrated 65% of the assessed criteria, not that they outperformed 65% of a group. Use the band table below to interpret the score in context.
         </div>
@@ -930,7 +857,6 @@ export default function StratavaxReport({
         )}
       </div>
 
-      {/* Phase 8: band definitions — what the reader needs to interpret the score */}
       <div style={styles.section}>
         <h2 style={styles.sectionTitle}>How to Read the Score</h2>
         <p style={styles.sectionSubtitle}>
@@ -960,7 +886,6 @@ export default function StratavaxReport({
         </div>
       </div>
 
-      {/* Phase 8: strengths and development summary with actual section names */}
       {(strengths.length > 0 || weaknesses.length > 0) && (
         <div style={styles.section}>
           <h2 style={styles.sectionTitle}>Strengths and Development Areas</h2>
@@ -1005,7 +930,6 @@ export default function StratavaxReport({
         </div>
       )}
 
-      {/* Phase 8: CompetencyReport rendered when data is present */}
       {result?.competencySummary && (
         <div style={styles.section}>
           <h2 style={styles.sectionTitle}>Competency Analysis</h2>
@@ -1054,7 +978,6 @@ export default function StratavaxReport({
         </div>
       )}
 
-      {/* Phase 8: cognitive recommendations derived from section implications */}
       {isCognitive && weaknesses.length > 0 && (
         <div style={styles.section}>
           <h2 style={styles.sectionTitle}>Recommended Actions</h2>
@@ -1085,7 +1008,6 @@ export default function StratavaxReport({
         </div>
       )}
 
-      {/* Phase 8: glossary */}
       <div style={styles.section}>
         <h2 style={styles.sectionTitle} style={{ ...styles.sectionTitle, cursor: 'pointer' }} onClick={toggleGlossary}>
           {showGlossary ? '▼' : '▶'} How to Interpret This Report
