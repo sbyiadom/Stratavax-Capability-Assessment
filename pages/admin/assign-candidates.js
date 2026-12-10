@@ -45,7 +45,6 @@ export default function AssignCandidates() {
   const [selectedCandidateIds, setSelectedCandidateIds] = useState([]);
   const [bulkUnassigning, setBulkUnassigning] = useState(false);
   
-  // UI States for the modal toggles
   const [showEmailPanel, setShowEmailPanel] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [emailSupervisors, setEmailSupervisors] = useState([]);
@@ -60,24 +59,33 @@ export default function AssignCandidates() {
     try {
       setCheckingAuth(true);
       setMessage({ type: "", text: "" });
+
       const { data, error } = await supabase.auth.getSession();
       if (error) throw error;
       const activeSession = data?.session || null;
+
       if (!activeSession?.user) {
         if (typeof window !== "undefined") localStorage.removeItem("userSession");
         router.push("/login");
         return;
       }
+
       const metadataRole = activeSession.user.user_metadata?.role || null;
-      const { data: profile, error: profileError } = await supabase.from("supervisor_profiles").select("id, email, full_name, role, is_active").eq("id", activeSession.user.id).maybeSingle();
+      const { data: profile, error: profileError } = await supabase
+        .from("supervisor_profiles")
+        .select("id, email, full_name, role, is_active")
+        .eq("id", activeSession.user.id)
+        .maybeSingle();
 
       if (profileError && profileError.code !== "PGRST116") throw profileError;
       const resolvedRole = profile?.role || metadataRole;
+
       if (resolvedRole !== "admin") {
         setMessage({ type: "error", text: "Admin access is required." });
         router.push("/supervisor");
         return;
       }
+
       if (profile?.is_active === false) {
         setMessage({ type: "error", text: "This admin account is inactive." });
         await supabase.auth.signOut();
@@ -85,6 +93,7 @@ export default function AssignCandidates() {
         router.push("/login");
         return;
       }
+
       setIsAdmin(true);
       await fetchData(activeSession.access_token);
     } catch (error) {
@@ -100,6 +109,7 @@ export default function AssignCandidates() {
     try {
       setLoading(true);
       setMessage({ type: "", text: "" });
+
       let token = explicitToken;
       if (!token) {
         const { data: sessionData } = await supabase.auth.getSession();
@@ -111,9 +121,17 @@ export default function AssignCandidates() {
         method: "GET",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
       });
+
       let payload;
-      try { payload = await response.json(); } catch { throw new Error(`The server returned an invalid response (HTTP ${response.status}).`); }
-      if (!response.ok || !payload.success) throw new Error(payload.error || `Failed to load data (HTTP ${response.status}).`);
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error(`The server returned an invalid response (HTTP ${response.status}).`);
+      }
+
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.error || `Failed to load data (HTTP ${response.status}).`);
+      }
 
       const candidateRows = Array.isArray(payload.candidates) ? payload.candidates : [];
       const supervisorRows = Array.isArray(payload.supervisors) ? payload.supervisors : [];
@@ -164,8 +182,7 @@ export default function AssignCandidates() {
         cleanText(candidate.phone).toLowerCase().includes(term)
       );
     }
-    
-    // Sort assigned first
+
     filtered.sort((a, b) => {
       const aMulti = selectedSupervisors[a.id] || [];
       const bMulti = selectedSupervisors[b.id] || [];
@@ -194,12 +211,14 @@ export default function AssignCandidates() {
     const { data: session } = await supabase.auth.getSession();
     const token = session?.session?.access_token;
     if (!token) throw new Error("Not authenticated");
+
     const uniqueSupervisorIds = [...new Set(supervisorIds)];
     const response = await fetch("/api/admin/supervisors/assign-multiple", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ candidateId, supervisorIds: uniqueSupervisorIds })
     });
+
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || `API returned ${response.status}`);
     if (!result.success) {
@@ -237,6 +256,7 @@ export default function AssignCandidates() {
       const { data: session } = await supabase.auth.getSession();
       const token = session?.session?.access_token;
       if (!token) throw new Error("Not authenticated");
+
       const response = await fetch("/api/admin/supervisors/clear-assignments", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -245,6 +265,7 @@ export default function AssignCandidates() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || `API returned ${response.status}`);
       if (!result.success) throw new Error(result.error || "Failed to clear assignments");
+
       setMessage({ type: "success", text: "All supervisor assignments cleared." });
       await fetchData();
       clearMessageAfterDelay();
@@ -271,15 +292,18 @@ export default function AssignCandidates() {
       const { data: session } = await supabase.auth.getSession();
       const token = session?.session?.access_token;
       if (!token) throw new Error("Not authenticated");
+
       const candidateIds = unassigned.map((c) => c.id);
       const response = await fetch("/api/admin/supervisors/assign-multiple", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ candidateIds, supervisorIds: uniqueBulkSupervisors, isBulk: true })
       });
+
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || `API returned ${response.status}`);
       if (!result.success) throw new Error(result.error || "Failed to assign supervisors");
+
       setSelectedBulkSupervisors([]);
       setMessage({ type: "success", text: `Bulk assignment completed for ${unassigned.length} candidate(s).` });
       await fetchData();
@@ -293,11 +317,13 @@ export default function AssignCandidates() {
 
   async function handleBulkUnassign() {
     if (selectedCandidateIds.length === 0) return setMessage({ type: "error", text: "No candidates selected." });
+    
     const assignedSelected = selectedCandidateIds.filter((id) => {
       const candidate = candidates.find((c) => c.id === id);
       const multi = selectedSupervisors[id] || [];
       return candidate && (candidate.supervisor_id || multi.length > 0);
     });
+
     if (assignedSelected.length === 0) return setMessage({ type: "error", text: "None of the selected candidates have supervisor assignments." });
     if (!window.confirm(`Clear ALL supervisor assignments for ${assignedSelected.length} candidate(s)?`)) return;
 
@@ -307,6 +333,7 @@ export default function AssignCandidates() {
       const { data: session } = await supabase.auth.getSession();
       const token = session?.session?.access_token;
       if (!token) throw new Error("Not authenticated");
+
       const response = await fetch("/api/admin/supervisors/clear-assignments", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -315,6 +342,7 @@ export default function AssignCandidates() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || `API returned ${response.status}`);
       if (!result.success) throw new Error(result.error || "Failed to clear assignments");
+
       setMessage({ type: "success", text: `Cleared assignments for ${assignedSelected.length} candidate(s).` });
       setSelectedCandidateIds([]);
       await fetchData();
@@ -328,21 +356,30 @@ export default function AssignCandidates() {
 
   async function handleBulkReset() {
     if (selectedCandidateIds.length === 0) return setMessage({ type: "error", text: "No candidates selected." });
-    if (!window.confirm(`Are you sure you want to CLEAR ALL REPORTS AND ASSESSMENTS for ${selectedCandidateIds.length} candidate(s)?\n\nThis will wipe their scores, sessions, and reports. They will need to start from scratch. This cannot be undone.`)) return;
+
+    if (!window.confirm(`Are you sure you want to CLEAR ALL REPORTS AND ASSESSMENTS for ${selectedCandidateIds.length} candidate(s)?\n\nThis will wipe their scores, sessions, and reports. They will need to start from scratch. This cannot be undone.`)) {
+      return;
+    }
 
     try {
       setBulkUnassigning(true);
       setMessage({ type: "", text: "" });
+
       const { data: session } = await supabase.auth.getSession();
       const token = session?.session?.access_token;
       if (!token) throw new Error("Not authenticated");
+
       const response = await fetch("/api/supervisor/bulk-reset-assessments", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ candidateIds: selectedCandidateIds, confirmBulkReset: true })
       });
+
       const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.message || result.error || "Failed to reset candidates.");
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || result.error || "Failed to reset candidates.");
+      }
+
       setMessage({ type: "success", text: `Successfully cleared all reports for ${selectedCandidateIds.length} candidate(s).` });
       setSelectedCandidateIds([]);
       await fetchData();
@@ -464,7 +501,6 @@ export default function AssignCandidates() {
     <AppLayout background="/images/admin-bg.jpg">
       <div style={{ padding: "24px", maxWidth: "1400px", margin: "0 auto" }}>
         
-        {/* Header */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "24px", flexWrap: "wrap", gap: "12px" }}>
           <div>
             <h1 style={styles.title}>Assign Candidates to Supervisors</h1>
@@ -479,7 +515,6 @@ export default function AssignCandidates() {
           </div>
         )}
 
-        {/* KPIs */}
         <div style={styles.statsGrid}>
           <StatCard icon="👥" label="Total Candidates" value={candidates.length} />
           <StatCard icon="✅" label="Assigned" value={assignedCount} />
@@ -487,7 +522,6 @@ export default function AssignCandidates() {
           <StatCard icon="👑" label="Active Supervisors" value={supervisors.length} />
         </div>
 
-        {/* Search and Filter Bar */}
         <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", marginBottom: "20px", background: "white", padding: "20px", borderRadius: "12px", boxShadow: "0 4px 12px rgba(0,0,0,0.08)", alignItems: "center" }}>
           <div style={{ flex: "1 1 250px" }}>
             <input type="text" placeholder="Search candidates by name, email, or phone..." value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} style={styles.searchInput} />
@@ -508,7 +542,6 @@ export default function AssignCandidates() {
           </div>
         </div>
 
-        {/* Email Bulk Panel */}
         {showEmailPanel && (
           <div style={styles.emailPanel}>
             <div style={styles.emailPanelHeader}>
@@ -554,7 +587,6 @@ export default function AssignCandidates() {
             <div style={styles.loadingState}><div style={styles.spinnerDark} /><p>Loading candidates...</p></div>
           ) : (
             <>
-              {/* Bulk Assign Unassigned Bar */}
               {unassignedCount > 0 && (
                 <div style={styles.bulkActions}>
                   <span style={styles.bulkLabel}>Bulk Assign Unassigned ({unassignedCount}):</span>
@@ -574,7 +606,6 @@ export default function AssignCandidates() {
                 </div>
               )}
 
-              {/* Bulk Actions Bar (when checkboxes selected) */}
               {selectedCandidateIds.length > 0 && (
                 <div style={styles.bulkActions}>
                   <span style={styles.bulkLabel}>{selectedCandidateIds.length} candidate(s) selected</span>
@@ -615,11 +646,6 @@ export default function AssignCandidates() {
                         const isMultiSelect = showMultiSelect[candidate.id] || false;
                         const supervisorIds = selectedSupervisors[candidate.id] || [];
                         const supervisorNames = [...new Set(supervisorIds.map(id => supervisors.find(s => s.id === id)?.full_name || id))];
-                        
-                        // TIDIED UP: Show a concise summary of supervisors instead of a huge list
-                        const supervisorSummary = supervisorNames.length > 0 
-                          ? `${supervisorNames.length} Supervisor${supervisorNames.length > 1 ? 's' : ''}` 
-                          : null;
 
                         return (
                           <tr key={candidate.id} style={styles.tableRow}>
@@ -640,12 +666,14 @@ export default function AssignCandidates() {
                               {candidate.phone && <div style={styles.candidatePhone}>{candidate.phone}</div>}
                             </td>
                             <td style={styles.tableCell}>
-                              {supervisorSummary ? (
+                              {supervisorNames.length > 0 ? (
                                 <div style={styles.assignedBadge}>
-                                  <span style={styles.assignedName}>{supervisorSummary}</span>
+                                  <span style={styles.assignedName}>
+                                    {supervisorNames.length} {supervisorNames.length === 1 ? 'Supervisor' : 'Supervisors'}
+                                  </span>
                                   {supervisorNames.length > 1 && (
                                     <span style={styles.multipleBadge} title={supervisorNames.join(', ')}>
-                                      {supervisorNames[0]} +{supervisorNames.length - 1} more
+                                      View all {supervisorNames.length}
                                     </span>
                                   )}
                                   {supervisorNames.length === 1 && (
@@ -688,7 +716,7 @@ export default function AssignCandidates() {
                                 </button>
                                 {(candidate.supervisor_id || candidateSelectedSupervisors.length > 0) && (
                                   <button onClick={() => handleClearAssignment(candidate.id)} disabled={isProcessing} style={{ ...styles.clearAssignmentButton, opacity: isProcessing ? 0.5 : 1 }}>
-                                    Clear
+                                    Clear All
                                   </button>
                                 )}
                               </div>
@@ -773,9 +801,9 @@ const styles = {
   candidateId: { fontSize: "11px", color: "#718096", fontFamily: "monospace" },
   candidateEmail: { fontSize: "14px", color: "#0a1929", marginBottom: "4px" },
   candidatePhone: { fontSize: "12px", color: "#718096" },
-  assignedBadge: { display: "flex", flexDirection: "column", gap: "2px" },
+  assignedBadge: { display: "flex", flexDirection: "column", gap: "4px" },
   assignedName: { fontWeight: 800, color: "#0a1929", fontSize: "14px", display: "block" },
-  multipleBadge: { display: "inline-block", padding: "2px 10px", background: "#e3f2fd", color: "#1565c0", borderRadius: "12px", fontSize: "11px", fontWeight: 700, marginTop: "4px" },
+  multipleBadge: { display: "inline-block", padding: "2px 10px", background: "#e3f2fd", color: "#1565c0", borderRadius: "12px", fontSize: "11px", fontWeight: 700, cursor: "help" },
   unassignedBadge: { display: "inline-block", padding: "4px 12px", background: "#fef2f2", color: "#b91c1c", borderRadius: "20px", fontSize: "12px", fontWeight: 800 },
   assignContainer: { minWidth: "220px" },
   singleSelectMode: { display: "flex", gap: "6px", alignItems: "center" },
