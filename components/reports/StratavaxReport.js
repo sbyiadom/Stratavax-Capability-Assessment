@@ -323,7 +323,9 @@ export default function StratavaxReport({
     );
   }
 
-  const rawCategoryScores = result.categoryScores ?? result.category_scores ?? reportData.categoryScores ?? reportData.category_scores ?? [];
+  // ---------- FIXED: READ ONLY FROM report_data ----------
+  const rawCategoryScores = reportData.categoryScores ?? reportData.category_scores ?? [];
+  
   const categoryScoresArray = Array.isArray(rawCategoryScores)
     ? rawCategoryScores
     : rawCategoryScores && typeof rawCategoryScores === 'object'
