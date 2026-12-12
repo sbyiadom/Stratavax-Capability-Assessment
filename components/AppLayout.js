@@ -308,8 +308,7 @@ export default function AppLayout({ children, background, showNavigation = true 
     const handleResize = () => {
       const mobile = window.innerWidth < 768;
       setIsMobile(mobile);
-      // If switching to desktop, ensure sidebar is open. If mobile, close it.
-      setSidebarOpen(!mobile);
+      setSidebarOpen(!mobile); // Desktop = open, Mobile = closed by default
     };
     handleResize();
     window.addEventListener('resize', handleResize);
@@ -469,4 +468,12 @@ const stylesSidebar = {
   sectionLabel: { flex: 1, textAlign: 'left', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.5px' },
   sectionChevron: { display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.6 },
   subNav: { display: 'flex', flexDirection: 'column', gap: '1px', paddingLeft: '16px' },
-  subNavItem: { display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px 8px 20px', borderRadius: '8px 0 0 8px', textDecoration: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: '13px', fontWeight: 500
+  subNavItem: { display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px 8px 20px', borderRadius: '8px 0 0 8px', textDecoration: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: '13px', fontWeight: 500, transition: 'all 0.2s' },
+  subNavIcon: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '18px', flexShrink: 0 },
+  subNavLabel: { flex: 1, textAlign: 'left' },
+  sidebarFooter: { padding: '16px 20px', borderTop: '1px solid rgba(255,255,255,0.1)', flexShrink: 0 },
+  userInfo: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' },
+  userAvatar: { width: '32px', height: '32px', borderRadius: '50%', background: '#2563EB', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 700 },
+  userName: { fontSize: '13px', fontWeight: 600, color: 'rgba(255,255,255,0.85)' },
+  logoutBtn: { display: 'flex', alignItems: 'center', gap: '10px', width: '100%', padding: '8px 12px', background: 'rgba(244,67,54,0.1)', border: '1px solid rgba(244,67,54,0.3)', borderRadius: '8px', color: '#f44336', cursor: 'pointer', fontSize: '13px', fontWeight: 600, transition: 'all 0.2s' }
+};
