@@ -312,7 +312,12 @@ export default function CandidateDashboard() {
         <div style={styles.pageBackground} />
         <div style={styles.pageOverlay} />
 
-        <div style={styles.content}>
+        <div
+          style={{
+            ...styles.content,
+            padding: viewport.isMobile ? "16px 16px 0" : styles.content.padding,
+          }}
+        >
           {/* Top bar */}
           <header style={styles.topBar}>
             <div style={styles.topBarLeft}>
@@ -388,12 +393,21 @@ export default function CandidateDashboard() {
           </section>
 
           {/* KPI row */}
-          <section style={styles.kpiGrid}>
-            <KpiCard label="Total Assigned" value={stats.total}      accent="rgba(99, 102, 241, 0.12)"  icon="◈" />
-            <KpiCard label="Completed"      value={stats.completed}  accent="rgba(34, 197, 94, 0.12)"   icon="✔" />
-            <KpiCard label="Ready"          value={stats.ready}      accent="rgba(59, 130, 246, 0.12)"  icon="▢" />
-            <KpiCard label="In Progress"    value={stats.inProgress} accent="rgba(251, 191, 36, 0.12)"  icon="◉" />
-            <KpiCard label="Blocked"        value={stats.blocked}    accent="rgba(148, 163, 184, 0.12)" icon="●" />
+          <section
+            style={{
+              ...styles.kpiGrid,
+              gridTemplateColumns: viewport.isMobile
+                ? "repeat(2, minmax(0, 1fr))"
+                : viewport.isTablet
+                ? "repeat(3, minmax(0, 1fr))"
+                : "repeat(5, minmax(0, 1fr))",
+            }}
+          >
+            <KpiCard compact={viewport.isMobile} label="Total Assigned" value={stats.total}      accent="rgba(99, 102, 241, 0.12)"  icon="◈" />
+            <KpiCard compact={viewport.isMobile} label="Completed"      value={stats.completed}  accent="rgba(34, 197, 94, 0.12)"   icon="✔" />
+            <KpiCard compact={viewport.isMobile} label="Ready"          value={stats.ready}      accent="rgba(59, 130, 246, 0.12)"  icon="▢" />
+            <KpiCard compact={viewport.isMobile} label="In Progress"    value={stats.inProgress} accent="rgba(251, 191, 36, 0.12)" icon="◉" />
+            <KpiCard compact={viewport.isMobile} label="Blocked"        value={stats.blocked}    accent="rgba(148, 163, 184, 0.12)" icon="●" />
           </section>
 
           {/* Error */}
@@ -1085,12 +1099,13 @@ function AssessmentDrawer({ assessment, isMobile, onClose, onStart }) {
 // ============================================================
 // SUBCOMPONENTS
 // ============================================================
-function KpiCard({ label, value, accent, icon }) {
+function KpiCard({ label, value, accent, icon, compact = false }) {
   return (
-    <div style={styles.kpiCard}>
+    <div style={{ ...styles.kpiCard, ...(compact ? styles.kpiCardMobile : {}) }}>
       <div
         style={{
           ...styles.kpiIconBox,
+          ...(compact ? styles.kpiIconBoxMobile : {}),
           background: accent,
           color: "#0a1929",
         }}
@@ -1098,9 +1113,9 @@ function KpiCard({ label, value, accent, icon }) {
       >
         {icon}
       </div>
-      <div style={styles.kpiBody}>
-        <div style={{ ...styles.kpiValue, color: "#0a1929" }}>{value}</div>
-        <div style={styles.kpiLabel}>{label}</div>
+      <div style={{ ...styles.kpiBody, ...(compact ? styles.kpiBodyMobile : {}) }}>
+        <div style={{ ...styles.kpiValue, ...(compact ? styles.kpiValueMobile : {}), color: "#0a1929" }}>{value}</div>
+        <div style={{ ...styles.kpiLabel, ...(compact ? styles.kpiLabelMobile : {}) }}>{label}</div>
       </div>
     </div>
   );
@@ -1295,7 +1310,6 @@ const styles = {
   // ---------- KPI ----------
   kpiGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
     gap: 12, marginBottom: 24,
   },
   kpiCard: {
@@ -1307,19 +1321,35 @@ const styles = {
     boxShadow: "0 1px 3px rgba(10, 25, 41, 0.08)",
     transition: "transform 200ms ease, box-shadow 200ms ease",
   },
+  kpiCardMobile: {
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: 8,
+    minWidth: 0,
+    padding: 12,
+  },
   kpiIconBox: {
     width: 40, height: 40, borderRadius: 10,
     display: "flex", alignItems: "center", justifyContent: "center",
     fontSize: 18, fontWeight: 700, flexShrink: 0,
   },
+  kpiIconBoxMobile: { width: 34, height: 34, borderRadius: 9, fontSize: 16 },
   kpiBody: { display: "flex", flexDirection: "column", minWidth: 0 },
+  kpiBodyMobile: { width: "100%" },
   kpiValue: {
     fontSize: 24, fontWeight: 800, lineHeight: 1,
     letterSpacing: "-0.02em",
   },
+  kpiValueMobile: { fontSize: 21 },
   kpiLabel: {
     fontSize: 13, color: "#1e293b", fontWeight: 600,
     marginTop: 4, textTransform: "uppercase", letterSpacing: "0.05em",
+  },
+  kpiLabelMobile: {
+    fontSize: 10,
+    lineHeight: 1.25,
+    letterSpacing: "0.03em",
+    overflowWrap: "anywhere",
   },
 
   // ---------- Section ----------

@@ -2,8 +2,9 @@
 const nextConfig = {
   reactStrictMode: true,
   
-  // Use standalone output for better Vercel compatibility
-  output: 'standalone',
+  // Standalone output is for production deployments; avoid generating its
+  // linked node_modules tree during development on Windows.
+  ...(process.env.NODE_ENV === 'production' ? { output: 'standalone' } : {}),
   
   // Add cache-busting for builds
   generateBuildId: async () => {

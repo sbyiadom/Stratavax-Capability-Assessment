@@ -177,6 +177,7 @@ export default function CandidateSidebar({
   const [collapsed, setCollapsed] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [hasMeasuredViewport, setHasMeasuredViewport] = useState(false);
 
   // ---------- Responsive breakpoint tracking ----------
   useEffect(() => {
@@ -185,6 +186,7 @@ export default function CandidateSidebar({
       const w = window.innerWidth;
       setIsMobile(w < 768);
       setIsTablet(w >= 768 && w < 1024);
+      setHasMeasuredViewport(true);
     }
     update();
     window.addEventListener("resize", update);
@@ -196,6 +198,15 @@ export default function CandidateSidebar({
     if (isMobile && mobileOpen && onCloseMobile) onCloseMobile();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router.asPath]);
+
+  useEffect(() => {
+    if (!isMobile || !mobileOpen || !onCloseMobile) return;
+    function handleKeyDown(event) {
+      if (event.key === "Escape") onCloseMobile();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isMobile, mobileOpen, onCloseMobile]);
 
   // ---------- Auto-collapse on tablet ----------
   useEffect(() => {
@@ -211,7 +222,8 @@ export default function CandidateSidebar({
     <aside
       style={{
         ...styles.sidebar,
-        width: effectiveCollapsed ? 72 : 260,
+        position: isMobile ? "relative" : "fixed",
+        width: isMobile ? "100%" : effectiveCollapsed ? 72 : 260,
       }}
     >
       {/* Brand */}
@@ -399,6 +411,9 @@ export default function CandidateSidebar({
     </aside>
   );
 
+  // Avoid briefly rendering the fixed desktop sidebar before mobile detection.
+  if (!hasMeasuredViewport) return null;
+
   // ---------- Mobile: off-canvas + backdrop ----------
   if (isMobile) {
     return (
@@ -414,6 +429,11 @@ export default function CandidateSidebar({
           style={{
             ...styles.mobileWrapper,
             transform: mobileOpen ? "translateX(0)" : "translateX(-100%)",
+            visibility: mobileOpen ? "visible" : "hidden",
+            pointerEvents: mobileOpen ? "auto" : "none",
+            transition: mobileOpen
+              ? "transform 220ms cubic-bezier(0.4, 0, 0.2, 1)"
+              : "transform 220ms cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 220ms",
           }}
           aria-hidden={!mobileOpen}
         >
@@ -638,6 +658,7 @@ const styles = {
     position: "fixed",
     top: 0,
     left: 0,
+    width: "min(260px, 85vw)",
     height: "100vh",
     zIndex: 40,
     transition: "transform 220ms cubic-bezier(0.4, 0, 0.2, 1)",
