@@ -51,6 +51,9 @@ export default function AssignCandidates() {
   const [emailProcessing, setEmailProcessing] = useState(false);
   const [emailResult, setEmailResult] = useState(null);
 
+  // 👇 FIX: Move the edit tracking state to the TOP LEVEL
+  const [editingCandidates, setEditingCandidates] = useState({});
+
   useEffect(() => {
     checkAdminAuth();
   }, []);
@@ -239,6 +242,8 @@ export default function AssignCandidates() {
       setMessage({ type: "", text: "" });
       await syncMultipleAssignments(candidateId, supervisorIds);
       setMessage({ type: "success", text: `Candidate assigned to ${supervisorIds.length} supervisor(s) successfully.` });
+      // 👇 Close the edit dropdown after save
+      setEditingCandidates((prev) => ({ ...prev, [candidateId]: false }));
       await fetchData();
       clearMessageAfterDelay();
     } catch (error) {
@@ -267,6 +272,7 @@ export default function AssignCandidates() {
       if (!result.success) throw new Error(result.error || "Failed to clear assignments");
 
       setMessage({ type: "success", text: "All supervisor assignments cleared." });
+      setEditingCandidates((prev) => ({ ...prev, [candidateId]: false }));
       await fetchData();
       clearMessageAfterDelay();
     } catch (error) {
@@ -647,8 +653,7 @@ export default function AssignCandidates() {
                         const supervisorIds = selectedSupervisors[candidate.id] || [];
                         const supervisorNames = [...new Set(supervisorIds.map(id => supervisors.find(s => s.id === id)?.full_name || id))];
 
-                        // Hide the dropdown by default if they already have supervisors
-                        const [isEditing, setIsEditing] = useState(false);
+                        const isEditing = editingCandidates[candidate.id] || false;
                         const hasAssignments = supervisorNames.length > 0;
 
                         return (
@@ -693,7 +698,7 @@ export default function AssignCandidates() {
                                 {hasAssignments && !isEditing ? (
                                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', height: '36px' }}>
                                     <span style={{ fontSize: '13px', color: '#64748b' }}>Assigned</span>
-                                    <button onClick={() => setIsEditing(true)} style={styles.multiToggleButton}>Edit</button>
+                                    <button onClick={() => setEditingCandidates(prev => ({ ...prev, [candidate.id]: true }))} style={styles.multiToggleButton}>Edit</button>
                                   </div>
                                 ) : (
                                   <>
@@ -717,7 +722,7 @@ export default function AssignCandidates() {
                                         </div>
                                         <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
                                           <button onClick={() => toggleMultiSelect(candidate.id)} style={styles.multiToggleButton}>Single</button>
-                                          {hasAssignments && <button onClick={() => setIsEditing(false)} style={styles.multiToggleButton}>Close</button>}
+                                          {hasAssignments && <button onClick={() => setEditingCandidates(prev => ({ ...prev, [candidate.id]: false }))} style={styles.multiToggleButton}>Close</button>}
                                         </div>
                                       </div>
                                     )}
