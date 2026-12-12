@@ -274,8 +274,9 @@ export default function AppLayout({ children, background, showNavigation = true 
   const router = useRouter();
   const [userRole, setUserRole] = useState(null);
   const [loading, setLoading] = useState(showNavigation);
+  // Initialize sidebar state based on screen size immediately
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile, setIsMobile] = useState(true);
 
   useEffect(() => {
     let mounted = true;
@@ -303,14 +304,23 @@ export default function AppLayout({ children, background, showNavigation = true 
     return () => { mounted = false; if (authListener?.subscription) authListener.subscription.unsubscribe(); };
   }, [showNavigation]);
 
-  // Responsive detection
+  // Handle Responsive Behaviour
   useEffect(() => {
     const handleResize = () => {
       const mobile = window.innerWidth < 768;
       setIsMobile(mobile);
-      setSidebarOpen(!mobile); // Desktop = open, Mobile = closed by default
+      
+      // If switching to desktop, open it. If switching to mobile, close it.
+      if (!mobile) {
+        setSidebarOpen(true);
+      } else {
+        setSidebarOpen(false);
+      }
     };
+    
+    // Run immediately on mount
     handleResize();
+    
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
