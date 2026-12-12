@@ -75,7 +75,7 @@ function getCandidateMenuSections() {
   ];
 }
 
-function CandidateSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, userRole }) {
+function CandidateSidebar({ toggleSidebar, currentPath, handleLogout, userRole }) {
   const menuSections = getCandidateMenuSections();
 
   const isActive = (href) => {
@@ -93,7 +93,14 @@ function CandidateSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, us
           <div style={stylesSidebar.logoIcon}>S</div>
           <span style={stylesSidebar.logoText}>Stratavax</span>
         </div>
-        <button onClick={toggleSidebar} style={stylesSidebar.closeButton}><Icons.Close /></button>
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          style={stylesSidebar.closeButton}
+          aria-label="Close sidebar"
+        >
+          <Icons.Close />
+        </button>
       </div>
 
       <nav style={stylesSidebar.nav}>
@@ -101,7 +108,7 @@ function CandidateSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, us
           const active = isActive(item.href);
           return (
             <Link href={item.href} key={item.id} legacyBehavior>
-              <a style={{ ...stylesSidebar.navItem, background: active ? 'rgba(255,255,255,0.15)' : 'transparent', borderLeft: active ? '3px solid #2563EB' : '3px solid transparent', marginBottom: '4px' }} onClick={() => { if (window.innerWidth < 768) toggleSidebar(); }}>
+              <a style={{ ...stylesSidebar.navItem, background: active ? 'rgba(255,255,255,0.15)' : 'transparent', borderLeft: active ? '3px solid #2563EB' : '3px solid transparent', marginBottom: '4px' }} onClick={toggleSidebar}>
                 <span style={stylesSidebar.navIcon}>{item.icon}</span>
                 <span style={stylesSidebar.navLabel}>{item.label}</span>
               </a>
@@ -151,7 +158,7 @@ function getSupervisorMenuSections() {
   ];
 }
 
-function SupervisorSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, userRole }) {
+function SupervisorSidebar({ toggleSidebar, currentPath, handleLogout, userRole }) {
   const [expandedSections, setExpandedSections] = useState({ 'my-candidates': true, reports: true });
 
   useEffect(() => {
@@ -201,7 +208,14 @@ function SupervisorSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, u
           <div style={stylesSidebar.logoIcon}>S</div>
           <span style={stylesSidebar.logoText}>Stratavax</span>
         </div>
-        <button onClick={toggleSidebar} style={stylesSidebar.closeButton}><Icons.Close /></button>
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          style={stylesSidebar.closeButton}
+          aria-label="Close sidebar"
+        >
+          <Icons.Close />
+        </button>
       </div>
 
       <nav style={stylesSidebar.nav}>
@@ -210,7 +224,7 @@ function SupervisorSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, u
             const active = isActive(item.href);
             return (
               <Link href={item.href} key={item.id} legacyBehavior>
-                <a style={{ ...stylesSidebar.navItem, background: active ? 'rgba(255,255,255,0.15)' : 'transparent', borderLeft: active ? '3px solid #2563EB' : '3px solid transparent', marginBottom: '4px' }} onClick={() => { if (window.innerWidth < 768) toggleSidebar(); }}>
+                <a style={{ ...stylesSidebar.navItem, background: active ? 'rgba(255,255,255,0.15)' : 'transparent', borderLeft: active ? '3px solid #2563EB' : '3px solid transparent', marginBottom: '4px' }} onClick={toggleSidebar}>
                   <span style={stylesSidebar.navIcon}>{item.icon}</span>
                   <span style={stylesSidebar.navLabel}>{item.label}</span>
                 </a>
@@ -233,7 +247,7 @@ function SupervisorSidebar({ isOpen, toggleSidebar, currentPath, handleLogout, u
                       const childActive = isActive(child.href);
                       return (
                         <Link href={child.href} key={child.id} legacyBehavior>
-                          <a style={{ ...stylesSidebar.subNavItem, background: childActive ? 'rgba(255,255,255,0.1)' : 'transparent', borderLeft: childActive ? '3px solid #2563EB' : '3px solid transparent' }} onClick={() => { if (window.innerWidth < 768) toggleSidebar(); }}>
+                          <a style={{ ...stylesSidebar.subNavItem, background: childActive ? 'rgba(255,255,255,0.1)' : 'transparent', borderLeft: childActive ? '3px solid #2563EB' : '3px solid transparent' }} onClick={toggleSidebar}>
                             <span style={stylesSidebar.subNavIcon}>{child.icon}</span>
                             <span style={stylesSidebar.subNavLabel}>{child.label}</span>
                           </a>
@@ -343,7 +357,7 @@ export default function AppLayout({ children, background, showNavigation = true 
     return [];
   }
 
-  const toggleSidebar = () => setSidebarOpen(!sidebarOpen);
+  const toggleSidebar = () => setSidebarOpen(prev => !prev);
   const closeSidebar = () => setSidebarOpen(false);
   const wrapperStyle = { minHeight: "100vh", background: normalizeBackground(background) };
 
@@ -361,11 +375,14 @@ export default function AppLayout({ children, background, showNavigation = true 
   const sidebarWidth = userRole === "admin" ? 250 : 280;
   const homeHref = getDashboardHref(userRole);
   const navLinks = getNavLinks();
-  const mainMarginLeft = (!isMobile && showSidebar && sidebarOpen) ? `${sidebarWidth}px` : '0';
+
+  // On desktop the sidebar is always visible; on mobile it's governed by sidebarOpen.
+  const sidebarVisible = isMobile ? sidebarOpen : true;
+  const mainMarginLeft = (!isMobile && showSidebar && sidebarVisible) ? `${sidebarWidth}px` : '0';
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9', position: 'relative' }}>
-      
+
       <style jsx global>{`
         html, body { overflow-x: hidden; max-width: 100vw; }
         @media (max-width: 768px) { main { padding: 10px !important; } }
@@ -377,29 +394,31 @@ export default function AppLayout({ children, background, showNavigation = true 
       )}
 
       {/* Sidebars - Animated Wrapper */}
-      <div style={{ 
-        position: isMobile ? 'fixed' : 'relative', 
-        zIndex: 1000, 
-        height: '100vh', 
-        top: 0, 
+      <div style={{
+        position: isMobile ? 'fixed' : 'relative',
+        zIndex: 1000,
+        height: '100vh',
+        top: 0,
         left: 0,
+        width: `${sidebarWidth}px`,
+        flexShrink: 0,
         transform: isMobile ? (sidebarOpen ? 'translateX(0)' : 'translateX(-100%)') : 'none',
         transition: 'transform 220ms cubic-bezier(0.4, 0, 0.2, 1)'
       }}>
         {userRole === "admin" && <AdminSidebar isOpen={sidebarOpen} toggleSidebar={closeSidebar} handleLogout={handleLogout} userRole={userRole} />}
-        {userRole === "supervisor" && <SupervisorSidebar isOpen={sidebarOpen} toggleSidebar={closeSidebar} currentPath={router.pathname} handleLogout={handleLogout} userRole={userRole} />}
-        {userRole === "candidate" && <CandidateSidebar isOpen={sidebarOpen} toggleSidebar={closeSidebar} currentPath={router.pathname} handleLogout={handleLogout} userRole={userRole} />}
+        {userRole === "supervisor" && <SupervisorSidebar toggleSidebar={closeSidebar} currentPath={router.pathname} handleLogout={handleLogout} userRole={userRole} />}
+        {userRole === "candidate" && <CandidateSidebar toggleSidebar={closeSidebar} currentPath={router.pathname} handleLogout={handleLogout} userRole={userRole} />}
       </div>
 
       {/* Main Content */}
-      <div style={{ 
-        flex: 1, 
-        marginLeft: mainMarginLeft, 
-        transition: 'margin-left 220ms ease', 
-        display: 'flex', 
-        flexDirection: 'column', 
-        width: 'auto', 
-        maxWidth: '100%', 
+      <div style={{
+        flex: 1,
+        marginLeft: mainMarginLeft,
+        transition: 'margin-left 220ms ease',
+        display: 'flex',
+        flexDirection: 'column',
+        width: 'auto',
+        maxWidth: '100%',
         overflowX: 'hidden'
       }}>
         <header style={styles.navBar}>
@@ -465,15 +484,15 @@ const stylesSidebar = {
   navLabel: { flex: 1, textAlign: 'left' },
   sectionContainer: { display: 'flex', flexDirection: 'column' },
   sectionHeader: { display: 'flex', alignItems: 'center', gap: '14px', padding: '10px 16px 10px 20px', borderRadius: '8px 0 0 8px', background: 'transparent', border: 'none', color: 'rgba(255,255,255,0.7)', cursor: 'pointer', fontSize: '13px', fontWeight: 600, transition: 'all 0.2s', width: '100%', textAlign: 'left' },
-  sectionLabel: { flex: 1, textAlign: 'left', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.5px', opacity: 0.7 },
-  sectionChevron: { display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(255,255,255,0.4)' },
-  subNav: { display: 'flex', flexDirection: 'column', gap: '2px', paddingLeft: '8px' },
-  subNavItem: { display: 'flex', alignItems: 'center', gap: '14px', padding: '8px 16px 8px 44px', borderRadius: '8px 0 0 8px', textDecoration: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: '13px', fontWeight: 400, transition: 'all 0.2s' },
-  subNavIcon: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '18px', flexShrink: 0, opacity: 0.6 },
+  sectionLabel: { flex: 1, textAlign: 'left', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.5px' },
+  sectionChevron: { display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.6 },
+  subNav: { display: 'flex', flexDirection: 'column', gap: '1px', paddingLeft: '16px' },
+  subNavItem: { display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px 8px 20px', borderRadius: '8px 0 0 8px', textDecoration: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: '13px', fontWeight: 500, transition: 'all 0.2s' },
+  subNavIcon: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '18px', flexShrink: 0 },
   subNavLabel: { flex: 1, textAlign: 'left' },
-  sidebarFooter: { padding: '16px 20px', borderTop: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: '12px', flexShrink: 0 },
-  userInfo: { display: 'flex', alignItems: 'center', gap: '10px' },
-  userAvatar: { width: '32px', height: '32px', borderRadius: '50%', background: '#2563EB', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 600 },
-  userName: { fontSize: '14px', fontWeight: 500 },
-  logoutBtn: { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 16px', background: 'rgba(255,255,255,0.05)', border: 'none', borderRadius: '8px', color: 'rgba(255,255,255,0.7)', cursor: 'pointer', fontSize: '13px', fontWeight: 500, transition: 'all 0.2s' },
+  sidebarFooter: { padding: '16px 20px', borderTop: '1px solid rgba(255,255,255,0.1)', flexShrink: 0 },
+  userInfo: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' },
+  userAvatar: { width: '32px', height: '32px', borderRadius: '50%', background: '#2563EB', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 700 },
+  userName: { fontSize: '13px', fontWeight: 600, color: 'rgba(255,255,255,0.85)' },
+  logoutBtn: { display: 'flex', alignItems: 'center', gap: '10px', width: '100%', padding: '8px 12px', background: 'rgba(244,67,54,0.1)', border: '1px solid rgba(244,67,54,0.3)', borderRadius: '8px', color: '#f44336', cursor: 'pointer', fontSize: '13px', fontWeight: 600, transition: 'all 0.2s' }
 };
