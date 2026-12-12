@@ -4,11 +4,10 @@ import { useRouter } from "next/router";
 import Link from "next/link";
 import { supabase } from "../supabase/client";
 import AdminSidebar from "./AdminSidebar";
-import CandidateSidebar from "./CandidateSidebar";
+import CandidateSidebar, { MobileMenuButton } from "./CandidateSidebar";
 
 const Icons = {
   Menu: () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>),
-  Close: () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>),
 };
 
 function getStoredRole() {
@@ -32,11 +31,6 @@ function getRoleLabel(role) {
   if (role === "supervisor") return "Supervisor";
   if (role === "candidate") return "Candidate";
   return "Account";
-}
-
-function isActiveRoute(pathname, href) {
-  if (!pathname || !href) return false;
-  return pathname === href || pathname.startsWith(href + "/");
 }
 
 export default function AppLayout({ children, background, showNavigation = true }) {
@@ -113,7 +107,7 @@ export default function AppLayout({ children, background, showNavigation = true 
   const toggleSidebar = () => setSidebarOpen(prev => !prev);
   const closeSidebar = () => setSidebarOpen(false);
 
-  if (!showNavigation) return <div style={{ minHeight: "100vh", background: background || "#F1F5F9" }}>{children}</div>;
+  if (!showNavigation) return <div style={{ minHeight: "100vh", background: background ? `url(${background}) center/cover no-repeat` : "#F1F5F9" }}>{children}</div>;
   if (loading) return <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>Loading...</div>;
 
   const showSidebar = userRole === "admin" || userRole === "supervisor" || userRole === "candidate";
@@ -128,7 +122,7 @@ export default function AppLayout({ children, background, showNavigation = true 
         <div onClick={closeSidebar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
-      {/* Sidebar Wrapper */}
+      {/* Sidebar Wrapper (This handles the mobile slide) */}
       {showSidebar && (
         <div style={{
           position: isMobile ? 'fixed' : 'relative',
@@ -156,25 +150,21 @@ export default function AppLayout({ children, background, showNavigation = true 
 
       {/* Main Content Area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflowX: 'hidden' }}>
-        <header style={styles.navBar}>
-          <div style={styles.navContainer}>
-            <div style={styles.navLeft}>
-              {showSidebar && isMobile && (
-                <button onClick={toggleSidebar} style={styles.menuButton}><Icons.Menu /></button>
-              )}
-              <Link href={homeHref} legacyBehavior>
-                <a style={styles.logoLink}>
-                  <img src="/images/stratavax-logo.png" alt="Stratavax" style={styles.logoImage} />
-                  <span style={styles.logoText}>Stratavax</span>
-                </a>
-              </Link>
+        {/* We only show this header for Candidate, Admin has its own header inside components */}
+        {userRole === "candidate" && (
+          <header style={styles.navBar}>
+            <div style={styles.navContainer}>
+              <div style={styles.navLeft}>
+                {isMobile && (
+                  <button onClick={toggleSidebar} style={styles.menuButton}><Icons.Menu /></button>
+                )}
+              </div>
+              <div style={styles.navRight}>
+                <span style={styles.userRole}>{getRoleLabel(userRole)}</span>
+              </div>
             </div>
-            <div style={styles.navRight}>
-              <span style={styles.userRole}>{getRoleLabel(userRole)}</span>
-              <button onClick={handleLogout} style={styles.logoutButton}>Sign Out</button>
-            </div>
-          </div>
-        </header>
+          </header>
+        )}
         <main style={{ flex: 1, position: 'relative' }}>{children}</main>
       </div>
     </div>
@@ -186,10 +176,6 @@ const styles = {
   navContainer: { maxWidth: "1400px", margin: "0 auto", padding: "6px 20px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" },
   navLeft: { display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" },
   menuButton: { background: "none", border: "none", cursor: "pointer", color: "#1a202c", padding: "4px", display: "flex", alignItems: "center" },
-  logoLink: { display: "flex", alignItems: "center", gap: "8px", textDecoration: "none" },
-  logoImage: { height: "32px", width: "32px", objectFit: "contain" },
-  logoText: { fontSize: "16px", fontWeight: 700, color: "#0a1929", letterSpacing: "1px" },
   navRight: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" },
   userRole: { fontSize: "12px", padding: "4px 10px", background: "#e2e8f0", borderRadius: "16px", color: "#475569", fontWeight: 600 },
-  logoutButton: { padding: "6px 14px", background: "#f44336", color: "white", border: "none", borderRadius: "6px", cursor: "pointer", fontSize: "12px", fontWeight: 600 },
 };
