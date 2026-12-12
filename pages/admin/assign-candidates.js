@@ -51,7 +51,6 @@ export default function AssignCandidates() {
   const [emailProcessing, setEmailProcessing] = useState(false);
   const [emailResult, setEmailResult] = useState(null);
 
-  // 👇 FIX: Move the edit tracking state to the TOP LEVEL
   const [editingCandidates, setEditingCandidates] = useState({});
 
   useEffect(() => {
@@ -122,7 +121,10 @@ export default function AssignCandidates() {
 
       const response = await fetch("/api/admin/assignments/data", {
         method: "GET",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
+        headers: { 
+          Authorization: `Bearer ${token}`, 
+          "Content-Type": "application/json" 
+        }
       });
 
       let payload;
@@ -242,7 +244,6 @@ export default function AssignCandidates() {
       setMessage({ type: "", text: "" });
       await syncMultipleAssignments(candidateId, supervisorIds);
       setMessage({ type: "success", text: `Candidate assigned to ${supervisorIds.length} supervisor(s) successfully.` });
-      // 👇 Close the edit dropdown after save
       setEditingCandidates((prev) => ({ ...prev, [candidateId]: false }));
       await fetchData();
       clearMessageAfterDelay();
