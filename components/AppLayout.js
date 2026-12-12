@@ -93,12 +93,7 @@ function CandidateSidebar({ toggleSidebar, currentPath, handleLogout, userRole }
           <div style={stylesSidebar.logoIcon}>S</div>
           <span style={stylesSidebar.logoText}>Stratavax</span>
         </div>
-        <button
-          type="button"
-          onClick={toggleSidebar}
-          style={stylesSidebar.closeButton}
-          aria-label="Close sidebar"
-        >
+        <button type="button" onClick={toggleSidebar} style={stylesSidebar.closeButton} aria-label="Close sidebar">
           <Icons.Close />
         </button>
       </div>
@@ -208,12 +203,7 @@ function SupervisorSidebar({ toggleSidebar, currentPath, handleLogout, userRole 
           <div style={stylesSidebar.logoIcon}>S</div>
           <span style={stylesSidebar.logoText}>Stratavax</span>
         </div>
-        <button
-          type="button"
-          onClick={toggleSidebar}
-          style={stylesSidebar.closeButton}
-          aria-label="Close sidebar"
-        >
+        <button type="button" onClick={toggleSidebar} style={stylesSidebar.closeButton} aria-label="Close sidebar">
           <Icons.Close />
         </button>
       </div>
@@ -318,6 +308,7 @@ export default function AppLayout({ children, background, showNavigation = true 
     const handleResize = () => {
       const mobile = window.innerWidth < 768;
       setIsMobile(mobile);
+      // If switching to desktop, ensure sidebar is open. If mobile, close it.
       setSidebarOpen(!mobile);
     };
     handleResize();
@@ -376,24 +367,15 @@ export default function AppLayout({ children, background, showNavigation = true 
   const homeHref = getDashboardHref(userRole);
   const navLinks = getNavLinks();
 
-  // On desktop the sidebar is always visible; on mobile it's governed by sidebarOpen.
-  const sidebarVisible = isMobile ? sidebarOpen : true;
-  const mainMarginLeft = (!isMobile && showSidebar && sidebarVisible) ? `${sidebarWidth}px` : '0';
-
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9', position: 'relative' }}>
-
-      <style jsx global>{`
-        html, body { overflow-x: hidden; max-width: 100vw; }
-        @media (max-width: 768px) { main { padding: 10px !important; } }
-      `}</style>
-
+    <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9' }}>
+      
       {/* Mobile overlay backdrop */}
       {isMobile && sidebarOpen && (
         <div onClick={closeSidebar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
-      {/* Sidebars - Animated Wrapper */}
+      {/* Sidebar - Relative on Desktop, Fixed on Mobile */}
       <div style={{
         position: isMobile ? 'fixed' : 'relative',
         zIndex: 1000,
@@ -410,21 +392,21 @@ export default function AppLayout({ children, background, showNavigation = true 
         {userRole === "candidate" && <CandidateSidebar toggleSidebar={closeSidebar} currentPath={router.pathname} handleLogout={handleLogout} userRole={userRole} />}
       </div>
 
-      {/* Main Content */}
+      {/* Main Content - Flex 1 to fill remaining space */}
       <div style={{
         flex: 1,
-        marginLeft: mainMarginLeft,
-        transition: 'margin-left 220ms ease',
         display: 'flex',
         flexDirection: 'column',
-        width: 'auto',
-        maxWidth: '100%',
+        minWidth: 0, // Prevents flexbox from expanding past screen width
         overflowX: 'hidden'
       }}>
         <header style={styles.navBar}>
           <div style={styles.navContainer}>
             <div style={styles.navLeft}>
-              {showSidebar && <button onClick={toggleSidebar} style={styles.menuButton}><Icons.Menu /></button>}
+              {/* Hamburger only on mobile */}
+              {showSidebar && isMobile && (
+                <button onClick={toggleSidebar} style={styles.menuButton}><Icons.Menu /></button>
+              )}
               <Link href={homeHref} legacyBehavior>
                 <a style={styles.logoLink}>
                   <img src="/images/stratavax-logo.png" alt="Stratavax" style={styles.logoImage} />
@@ -487,12 +469,4 @@ const stylesSidebar = {
   sectionLabel: { flex: 1, textAlign: 'left', textTransform: 'uppercase', fontSize: '11px', letterSpacing: '0.5px' },
   sectionChevron: { display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.6 },
   subNav: { display: 'flex', flexDirection: 'column', gap: '1px', paddingLeft: '16px' },
-  subNavItem: { display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px 8px 20px', borderRadius: '8px 0 0 8px', textDecoration: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: '13px', fontWeight: 500, transition: 'all 0.2s' },
-  subNavIcon: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '18px', flexShrink: 0 },
-  subNavLabel: { flex: 1, textAlign: 'left' },
-  sidebarFooter: { padding: '16px 20px', borderTop: '1px solid rgba(255,255,255,0.1)', flexShrink: 0 },
-  userInfo: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' },
-  userAvatar: { width: '32px', height: '32px', borderRadius: '50%', background: '#2563EB', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 700 },
-  userName: { fontSize: '13px', fontWeight: 600, color: 'rgba(255,255,255,0.85)' },
-  logoutBtn: { display: 'flex', alignItems: 'center', gap: '10px', width: '100%', padding: '8px 12px', background: 'rgba(244,67,54,0.1)', border: '1px solid rgba(244,67,54,0.3)', borderRadius: '8px', color: '#f44336', cursor: 'pointer', fontSize: '13px', fontWeight: 600, transition: 'all 0.2s' }
-};
+  subNavItem: { display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px 8px 20px', borderRadius: '8px 0 0 8px', textDecoration: 'none', color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontSize: '13px', fontWeight: 500
