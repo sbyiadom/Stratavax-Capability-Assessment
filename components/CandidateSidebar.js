@@ -12,7 +12,6 @@ const Icon = {
   Help: (props) => (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><circle cx="12" cy="12" r="9" /><path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1.9-1.1 1.6v.3" /><circle cx="12" cy="17" r="0.6" fill="currentColor" stroke="none" /></svg>),
   Logout: (props) => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><path d="M10 17l-5-5 5-5" /><path d="M15 12H5" /></svg>),
   Close: (props) => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><path d="M6 6l12 12M18 6L6 18" /></svg>),
-  Menu: (props) => (<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><path d="M4 7h16M4 12h16M4 17h16" /></svg>),
 };
 
 const NAV_SECTIONS = [
@@ -32,15 +31,6 @@ function initials(name) {
   const parts = String(name).trim().split(/\s+/);
   if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
   return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
-}
-
-export function MobileMenuButton({ onClick, visible = true }) {
-  if (!visible) return null;
-  return (
-    <button type="button" aria-label="Open navigation" onClick={onClick} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 40, height: 40, borderRadius: 10, background: "rgba(10, 25, 41, 0.06)", border: "1px solid rgba(10, 25, 41, 0.1)", color: "#0a1929", cursor: "pointer", padding: 0 }}>
-      <Icon.Menu />
-    </button>
-  );
 }
 
 export default function CandidateSidebar({ userName = "Candidate", userEmail = "", onSignOut, activePath, onCloseMobile }) {
@@ -67,6 +57,7 @@ export default function CandidateSidebar({ userName = "Candidate", userEmail = "
   const effectiveCollapsed = collapsed;
 
   return (
+    // Notice: We removed position:fixed and mobile wrapper. It now flows naturally inside the AppLayout wrapper.
     <aside style={{ ...styles.sidebar, width: effectiveCollapsed ? 72 : 260 }}>
       <div style={{ ...styles.brand, justifyContent: effectiveCollapsed ? "center" : "flex-start", padding: effectiveCollapsed ? "20px 0" : "20px 20px" }}>
         <Link href="/candidate/dashboard" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "white" }}>
@@ -81,7 +72,6 @@ export default function CandidateSidebar({ userName = "Candidate", userEmail = "
           )}
         </Link>
         
-        {/* We keep the close button visible on mobile via CSS trickery, or you can just let the AppLayout backdrop handle it */}
         {onCloseMobile && (
           <button type="button" aria-label="Close navigation" onClick={onCloseMobile} style={{...styles.closeBtn, display: "flex"}}>
             <Icon.Close />
@@ -151,7 +141,8 @@ export default function CandidateSidebar({ userName = "Candidate", userEmail = "
 }
 
 const styles = {
-  sidebar: { display: "flex", flexDirection: "column", height: "100vh", position: "fixed", top: 0, left: 0, background: "linear-gradient(180deg, #0a1929 0%, #0f172a 55%, #1a237e 100%)", color: "white", zIndex: 1000, boxShadow: "4px 0 24px rgba(0,0,0,0.18)", transition: "width 200ms ease", overflow: "hidden" },
+  // Removed position fixed here! It will rely on the parent wrapper in AppLayout.
+  sidebar: { display: "flex", flexDirection: "column", height: "100%", background: "linear-gradient(180deg, #0a1929 0%, #0f172a 55%, #1a237e 100%)", color: "white", zIndex: 1000, boxShadow: "4px 0 24px rgba(0,0,0,0.18)", transition: "width 200ms ease", overflow: "hidden" },
   brand: { display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid rgba(255,255,255,0.06)", minHeight: 68, gap: 8 },
   brandMark: { width: 36, height: 36, borderRadius: 10, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 },
   brandTitle: { fontSize: 13, fontWeight: 700, letterSpacing: "0.12em", color: "white" },
