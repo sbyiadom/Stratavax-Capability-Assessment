@@ -4,6 +4,7 @@ import { useRouter } from "next/router";
 import Link from "next/link";
 import { supabase } from "../supabase/client";
 import AdminSidebar from "./AdminSidebar";
+import CandidateSidebar, { MobileMenuButton } from "./CandidateSidebar";
 
 const Icons = {
   Dashboard: () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>),
@@ -62,68 +63,6 @@ function isActiveRoute(pathname, href) {
   if (href.startsWith("/admin/") && pathname.startsWith(href)) return true;
   if (href.startsWith("/candidate/") && pathname.startsWith(href)) return true;
   return pathname === href || pathname.startsWith(href + "/");
-}
-
-// ============================================================
-// CANDIDATE SIDEBAR
-// ============================================================
-function getCandidateMenuSections() {
-  return [
-    { id: 'dashboard', label: 'Dashboard', icon: Icons.Dashboard(), href: '/candidate/dashboard', isMain: true },
-    { id: 'assessments', label: 'My Assessments', icon: Icons.CheckSquare(), href: '/candidate/assessments', isMain: true },
-    { id: 'profile', label: 'My Profile', icon: Icons.User(), href: '/candidate/profile', isMain: true },
-  ];
-}
-
-function CandidateSidebar({ toggleSidebar, currentPath, handleLogout, userRole }) {
-  const menuSections = getCandidateMenuSections();
-
-  const isActive = (href) => {
-    if (!currentPath) return false;
-    if (currentPath === href) return true;
-    if (href !== '/candidate/dashboard' && currentPath.startsWith(href)) return true;
-    if (href === '/candidate/dashboard') return currentPath === '/candidate/dashboard';
-    return false;
-  };
-
-  return (
-    <div style={stylesSidebar.sidebar}>
-      <div style={stylesSidebar.sidebarHeader}>
-        <div style={stylesSidebar.logoArea}>
-          <div style={stylesSidebar.logoIcon}>S</div>
-          <span style={stylesSidebar.logoText}>Stratavax</span>
-        </div>
-        <button type="button" onClick={toggleSidebar} style={stylesSidebar.closeButton} aria-label="Close sidebar">
-          <Icons.Close />
-        </button>
-      </div>
-
-      <nav style={stylesSidebar.nav}>
-        {menuSections.map((item) => {
-          const active = isActive(item.href);
-          return (
-            <Link href={item.href} key={item.id} legacyBehavior>
-              <a style={{ ...stylesSidebar.navItem, background: active ? 'rgba(255,255,255,0.15)' : 'transparent', borderLeft: active ? '3px solid #2563EB' : '3px solid transparent', marginBottom: '4px' }} onClick={toggleSidebar}>
-                <span style={stylesSidebar.navIcon}>{item.icon}</span>
-                <span style={stylesSidebar.navLabel}>{item.label}</span>
-              </a>
-            </Link>
-          );
-        })}
-      </nav>
-
-      <div style={stylesSidebar.sidebarFooter}>
-        <div style={stylesSidebar.userInfo}>
-          <span style={stylesSidebar.userAvatar}>{userRole ? userRole.charAt(0).toUpperCase() : 'C'}</span>
-          <span style={stylesSidebar.userName}>{getRoleLabel(userRole)}</span>
-        </div>
-        <button onClick={handleLogout} style={stylesSidebar.logoutBtn}>
-          <Icons.Logout />
-          <span>Sign Out</span>
-        </button>
-      </div>
-    </div>
-  );
 }
 
 // ============================================================
@@ -274,9 +213,10 @@ export default function AppLayout({ children, background, showNavigation = true 
   const router = useRouter();
   const [userRole, setUserRole] = useState(null);
   const [loading, setLoading] = useState(showNavigation);
-  // Initialize sidebar state based on screen size immediately
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(true);
+  const [isMobile, setIsMobile] = useState(false);
+  const [userName, setUserName] = useState("Candidate");
+  const [userEmail, setUserEmail] = useState("");
 
   useEffect(() => {
     let mounted = true;
@@ -285,8 +225,16 @@ export default function AppLayout({ children, background, showNavigation = true 
         const storedRole = getStoredRole();
         if (storedRole && mounted) setUserRole(storedRole);
         const { data } = await supabase.auth.getSession();
-        const sessionRole = data?.session?.user?.user_metadata?.role || storedRole || null;
-        if (mounted) { setUserRole(sessionRole); setLoading(false); }
+        const sessionUser = data?.session?.user;
+        const sessionRole = sessionUser?.user_metadata?.role || storedRole || null;
+        if (mounted) { 
+          setUserRole(sessionRole); 
+          setLoading(false);
+          if (sessionUser) {
+            setUserName(sessionUser.user_metadata?.full_name || "Candidate");
+            setUserEmail(sessionUser.email || "");
+          }
+        }
       } catch (error) {
         if (mounted) { setUserRole(getStoredRole()); setLoading(false); }
       }
@@ -298,51 +246,33 @@ export default function AppLayout({ children, background, showNavigation = true 
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
       if (event === "SIGNED_OUT") setUserRole(null);
-      if (session?.user) setUserRole(session.user.user_metadata?.role || getStoredRole());
+      if (session?.user) {
+        setUserRole(session.user.user_metadata?.role || getStoredRole());
+        setUserName(session.user.user_metadata?.full_name || "Candidate");
+        setUserEmail(session.user.email || "");
+      }
     });
 
     return () => { mounted = false; if (authListener?.subscription) authListener.subscription.unsubscribe(); };
   }, [showNavigation]);
 
-  // Handle Responsive Behaviour
   useEffect(() => {
     const handleResize = () => {
       const mobile = window.innerWidth < 768;
       setIsMobile(mobile);
-      
-      // If switching to desktop, open it. If switching to mobile, close it.
-      if (!mobile) {
-        setSidebarOpen(true);
-      } else {
-        setSidebarOpen(false);
-      }
+      if (!mobile) setSidebarOpen(true);
+      else setSidebarOpen(false);
     };
-    
-    // Run immediately on mount
     handleResize();
-    
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Auto-close mobile sidebar on navigation
   useEffect(() => {
-    const handleRouteChange = () => {
-      if (isMobile) setSidebarOpen(false);
-    };
+    const handleRouteChange = () => { if (isMobile) setSidebarOpen(false); };
     router.events.on('routeChangeComplete', handleRouteChange);
     return () => router.events.off('routeChangeComplete', handleRouteChange);
   }, [router, isMobile]);
-
-  // ESC key closes sidebar on mobile
-  useEffect(() => {
-    if (!isMobile || !sidebarOpen) return;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setSidebarOpen(false);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isMobile, sidebarOpen]);
 
   async function handleLogout() {
     await supabase.auth.signOut();
@@ -372,19 +302,65 @@ export default function AppLayout({ children, background, showNavigation = true 
   }
 
   const showSidebar = userRole === "admin" || userRole === "supervisor" || userRole === "candidate";
-  const sidebarWidth = userRole === "admin" ? 250 : 280;
   const homeHref = getDashboardHref(userRole);
   const navLinks = getNavLinks();
+
+  // Candidate Sidebar has its own fixed positioning and mobile logic
+  if (userRole === "candidate") {
+    return (
+      <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9' }}>
+        <CandidateSidebar 
+          userName={userName} 
+          userEmail={userEmail} 
+          onSignOut={handleLogout} 
+          activePath={router.pathname} 
+          mobileOpen={sidebarOpen} 
+          onCloseMobile={closeSidebar} 
+        />
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', width: '100%' }}>
+          <header style={styles.navBar}>
+            <div style={styles.navContainer}>
+              <div style={styles.navLeft}>
+                <div style={{ display: isMobile ? 'block' : 'none' }}>
+                  <MobileMenuButton onClick={toggleSidebar} visible={isMobile} />
+                </div>
+                <Link href={homeHref} legacyBehavior>
+                  <a style={styles.logoLink}>
+                    <img src="/images/stratavax-logo.png" alt="Stratavax" style={styles.logoImage} />
+                    <span style={styles.logoText}>Stratavax</span>
+                  </a>
+                </Link>
+                {navLinks.length > 0 && (
+                  <nav style={styles.navLinks}>
+                    {navLinks.map((link) => {
+                      const active = isActiveRoute(router.pathname, link.href);
+                      return <Link key={link.href} href={link.href} legacyBehavior><a style={{ ...styles.navLink, ...(active ? styles.navLinkActive : {}) }}>{link.label}</a></Link>;
+                    })}
+                  </nav>
+                )}
+              </div>
+              <div style={styles.navRight}>
+                <span style={styles.userRole}>{getRoleLabel(userRole)}</span>
+                <button onClick={handleLogout} style={styles.logoutButton}>Sign Out</button>
+              </div>
+            </div>
+          </header>
+          <main style={{ flex: 1, position: 'relative', marginLeft: isMobile ? '0' : '260px' }}>{children}</main>
+        </div>
+      </div>
+    );
+  }
+
+  // Admin & Supervisor Layout
+  const sidebarWidth = userRole === "admin" ? 250 : 280;
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9' }}>
       
-      {/* Mobile overlay backdrop */}
       {isMobile && sidebarOpen && (
         <div onClick={closeSidebar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
-      {/* Sidebar - Relative on Desktop, Fixed on Mobile */}
       <div style={{
         position: isMobile ? 'fixed' : 'relative',
         zIndex: 1000,
@@ -398,21 +374,12 @@ export default function AppLayout({ children, background, showNavigation = true 
       }}>
         {userRole === "admin" && <AdminSidebar isOpen={sidebarOpen} toggleSidebar={closeSidebar} handleLogout={handleLogout} userRole={userRole} />}
         {userRole === "supervisor" && <SupervisorSidebar toggleSidebar={closeSidebar} currentPath={router.pathname} handleLogout={handleLogout} userRole={userRole} />}
-        {userRole === "candidate" && <CandidateSidebar toggleSidebar={closeSidebar} currentPath={router.pathname} handleLogout={handleLogout} userRole={userRole} />}
       </div>
 
-      {/* Main Content - Flex 1 to fill remaining space */}
-      <div style={{
-        flex: 1,
-        display: 'flex',
-        flexDirection: 'column',
-        minWidth: 0, // Prevents flexbox from expanding past screen width
-        overflowX: 'hidden'
-      }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflowX: 'hidden' }}>
         <header style={styles.navBar}>
           <div style={styles.navContainer}>
             <div style={styles.navLeft}>
-              {/* Hamburger only on mobile */}
               {showSidebar && isMobile && (
                 <button onClick={toggleSidebar} style={styles.menuButton}><Icons.Menu /></button>
               )}
