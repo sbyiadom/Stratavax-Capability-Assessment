@@ -4,13 +4,11 @@ import { useRouter } from "next/router";
 import Link from "next/link";
 import { supabase } from "../supabase/client";
 import AdminSidebar from "./AdminSidebar";
-import CandidateSidebar, { MobileMenuButton } from "./CandidateSidebar";
+import CandidateSidebar from "./CandidateSidebar";
 
 const Icons = {
   Menu: () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>),
   Close: () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>),
-  Dashboard: () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>),
-  // Add other necessary icons here...
 };
 
 function getStoredRole() {
@@ -112,13 +110,6 @@ export default function AppLayout({ children, background, showNavigation = true 
     router.push("/login");
   }
 
-  function getNavLinks() {
-    if (userRole === "admin") return [{ href: "/admin", label: "Dashboard" }, { href: "/admin/add-candidate", label: "Add Candidate" }];
-    if (userRole === "supervisor") return [{ href: "/supervisor", label: "Dashboard" }, { href: "/supervisor/batch-manage", label: "Batch Manage" }, { href: "/supervisor/add-candidate", label: "Add Candidate" }];
-    if (userRole === "candidate") return [{ href: "/candidate/dashboard", label: "Dashboard" }, { href: "/candidate/profile", label: "Profile" }];
-    return [];
-  }
-
   const toggleSidebar = () => setSidebarOpen(prev => !prev);
   const closeSidebar = () => setSidebarOpen(false);
 
@@ -126,19 +117,18 @@ export default function AppLayout({ children, background, showNavigation = true 
   if (loading) return <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>Loading...</div>;
 
   const showSidebar = userRole === "admin" || userRole === "supervisor" || userRole === "candidate";
-  const sidebarWidth = userRole === "admin" ? 250 : 260; // Admin uses 250, Candidate/Supervisor use 260
+  const sidebarWidth = userRole === "admin" ? 250 : 260;
   const homeHref = getDashboardHref(userRole);
-  const navLinks = getNavLinks();
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9' }}>
       
-      {/* 1. Mobile Backdrop */}
+      {/* Mobile Backdrop */}
       {isMobile && sidebarOpen && (
         <div onClick={closeSidebar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
-      {/* 2. Sidebar Wrapper (This controls the sliding animation for ALL roles) */}
+      {/* Sidebar Wrapper */}
       {showSidebar && (
         <div style={{
           position: isMobile ? 'fixed' : 'relative',
@@ -152,7 +142,6 @@ export default function AppLayout({ children, background, showNavigation = true 
           transition: 'transform 220ms cubic-bezier(0.4, 0, 0.2, 1)'
         }}>
           {userRole === "admin" && <AdminSidebar isOpen={sidebarOpen} toggleSidebar={closeSidebar} handleLogout={handleLogout} userRole={userRole} />}
-          {/* Supervisor sidebar would go here */}
           {userRole === "candidate" && (
             <CandidateSidebar 
               userName={userName} 
@@ -165,7 +154,7 @@ export default function AppLayout({ children, background, showNavigation = true 
         </div>
       )}
 
-      {/* 3. Main Content Area */}
+      {/* Main Content Area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflowX: 'hidden' }}>
         <header style={styles.navBar}>
           <div style={styles.navContainer}>
@@ -179,14 +168,6 @@ export default function AppLayout({ children, background, showNavigation = true 
                   <span style={styles.logoText}>Stratavax</span>
                 </a>
               </Link>
-              {navLinks.length > 0 && (
-                <nav style={styles.navLinks}>
-                  {navLinks.map((link) => {
-                    const active = isActiveRoute(router.pathname, link.href);
-                    return <Link key={link.href} href={link.href} legacyBehavior><a style={{ ...styles.navLink, ...(active ? styles.navLinkActive : {}) }}>{link.label}</a></Link>;
-                  })}
-                </nav>
-              )}
             </div>
             <div style={styles.navRight}>
               <span style={styles.userRole}>{getRoleLabel(userRole)}</span>
@@ -208,9 +189,6 @@ const styles = {
   logoLink: { display: "flex", alignItems: "center", gap: "8px", textDecoration: "none" },
   logoImage: { height: "32px", width: "32px", objectFit: "contain" },
   logoText: { fontSize: "16px", fontWeight: 700, color: "#0a1929", letterSpacing: "1px" },
-  navLinks: { display: "flex", gap: "6px", flexWrap: "wrap" },
-  navLink: { color: "#475569", textDecoration: "none", fontSize: "13px", fontWeight: 600, padding: "6px 10px", borderRadius: "6px", transition: "all 0.2s", cursor: "pointer" },
-  navLinkActive: { background: "#0a1929", color: "white" },
   navRight: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" },
   userRole: { fontSize: "12px", padding: "4px 10px", background: "#e2e8f0", borderRadius: "16px", color: "#475569", fontWeight: 600 },
   logoutButton: { padding: "6px 14px", background: "#f44336", color: "white", border: "none", borderRadius: "6px", cursor: "pointer", fontSize: "12px", fontWeight: 600 },
