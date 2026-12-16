@@ -72,18 +72,10 @@ function getShortName(title, isNationalService) {
   if (!title) return "Assessment";
   const original = typeof title === "string" ? title.trim() : "";
   if (!original) return "Assessment";
-  const suffixes = [
-    " Recruitment Assessment",
-    " Technical Assessment",
-    " Competence Assessment",
-    " Assessment",
-  ];
+  const suffixes = [" Recruitment Assessment", " Technical Assessment", " Competence Assessment", " Assessment"];
   let short = original;
   for (const suffix of suffixes) {
-    if (short.endsWith(suffix)) {
-      short = short.slice(0, -suffix.length).trim();
-      break;
-    }
+    if (short.endsWith(suffix)) { short = short.slice(0, -suffix.length).trim(); break; }
   }
   return short || original;
 }
@@ -100,25 +92,16 @@ function getStatusInfo(status) {
 function formatDate(value) {
   if (!value) return "N/A";
   try {
-    return new Date(value).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
-  } catch {
-    return value;
-  }
+    return new Date(value).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  } catch { return value; }
 }
 
-// ============================================================
-// FILTER CONFIG
-// ============================================================
 const FILTERS = [
-  { key: "all",         label: "All",         statuses: null,                                                    color: "#6366f1" },
-  { key: "ready",       label: "Ready",       statuses: ["unblocked"],                                           color: "#16a34a" },
-  { key: "in_progress", label: "In Progress", statuses: ["in_progress"],                                         color: "#d97706" },
-  { key: "completed",   label: "Completed",   statuses: ["completed"],                                           color: "#2563eb" },
-  { key: "blocked",     label: "Blocked",     statuses: ["blocked", "locked", null, undefined],                 color: "#64748b" },
+  { key: "all",         label: "All",         statuses: null,                                    color: "#6366f1" },
+  { key: "ready",       label: "Ready",       statuses: ["unblocked"],                           color: "#16a34a" },
+  { key: "in_progress", label: "In Progress", statuses: ["in_progress"],                         color: "#d97706" },
+  { key: "completed",   label: "Completed",   statuses: ["completed"],                           color: "#2563eb" },
+  { key: "blocked",     label: "Blocked",     statuses: ["blocked", "locked", null, undefined], color: "#64748b" },
 ];
 
 function matchesFilter(assessment, filterKey) {
@@ -145,7 +128,6 @@ export default function CandidateDashboard() {
 
   const [activeFilter, setActiveFilter] = useState("all");
   const [drawerOpen, setDrawerOpen] = useState(false);
-
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [viewport, setViewport] = useState({ isMobile: false, isTablet: false });
 
@@ -240,14 +222,14 @@ export default function CandidateDashboard() {
     <div style={styles.pageContainer}>
       <Head><title>Dashboard | Stratavax</title></Head>
 
-      {/* Sidebar Wrapper */}
+      {/* Sidebar Wrapper - width 0 on mobile since it's fixed/off-canvas, real width on desktop */}
       <div style={{
         position: viewport.isMobile ? 'fixed' : 'relative',
         zIndex: 1000,
         height: '100vh',
         top: 0,
         left: 0,
-        width: viewport.isMobile ? '0' : viewport.isTablet ? '72px' : '260px',
+        width: viewport.isMobile ? '260px' : viewport.isTablet ? '72px' : '260px',
         flexShrink: 0,
         transform: viewport.isMobile ? (mobileNavOpen ? 'translateX(0)' : 'translateX(-100%)') : 'none',
         transition: 'transform 220ms cubic-bezier(0.4, 0, 0.2, 1)',
@@ -258,19 +240,17 @@ export default function CandidateDashboard() {
           onSignOut={handleSignOut}
           activePath="/candidate/dashboard"
           onCloseMobile={() => setMobileNavOpen(false)}
+          showCloseButton={viewport.isMobile}
         />
       </div>
 
       {/* Mobile Backdrop */}
       {viewport.isMobile && mobileNavOpen && (
-        <div 
-          onClick={() => setMobileNavOpen(false)} 
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} 
-        />
+        <div onClick={() => setMobileNavOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
-      {/* Main column */}
-      <div style={{ ...styles.mainColumn, marginLeft: viewport.isMobile ? 0 : viewport.isTablet ? '72px' : '260px' }}>
+      {/* Main column - NO marginLeft because flex sidebar already occupies space */}
+      <div style={styles.mainColumn}>
         <div style={styles.pageBackground} />
         <div style={styles.pageOverlay} />
 
@@ -291,9 +271,7 @@ export default function CandidateDashboard() {
             </div>
             <div style={styles.topBarRight}>
               <Link href="/candidate/profile" style={styles.profileChip} aria-label="View your profile">
-                <span style={styles.profileChipAvatar} aria-hidden="true">
-                  {userName.charAt(0).toUpperCase()}
-                </span>
+                <span style={styles.profileChipAvatar} aria-hidden="true">{userName.charAt(0).toUpperCase()}</span>
                 <span style={styles.profileChipName}>{userName}</span>
               </Link>
             </div>
@@ -317,8 +295,7 @@ export default function CandidateDashboard() {
                 <circle cx="60" cy="60" r="52" fill="none" stroke="url(#progressGrad)" strokeWidth="10" strokeLinecap="round" strokeDasharray={`${stats.total > 0 ? (stats.completed / stats.total) * 326.7 : 0} 326.7`} transform="rotate(-90 60 60)" />
                 <defs>
                   <linearGradient id="progressGrad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#ffd700" />
-                    <stop offset="100%" stopColor="#f59e0b" />
+                    <stop offset="0%" stopColor="#ffd700" /><stop offset="100%" stopColor="#f59e0b" />
                   </linearGradient>
                 </defs>
               </svg>
@@ -329,7 +306,7 @@ export default function CandidateDashboard() {
             </div>
           </section>
 
-          {/* KPI GRID - Responsive via inline styles */}
+          {/* Responsive KPI Grid */}
           <section style={{
             display: "grid",
             gridTemplateColumns: viewport.isMobile ? "repeat(2, minmax(0, 1fr))" : viewport.isTablet ? "repeat(3, minmax(0, 1fr))" : "repeat(5, minmax(0, 1fr))",
@@ -358,7 +335,7 @@ export default function CandidateDashboard() {
               </div>
               <span style={styles.sectionCount}>{filteredAssessments.length} of {assessments.length}</span>
             </div>
-            
+
             <div style={styles.filterChips}>
               {FILTERS.map((filter) => {
                 const isActive = activeFilter === filter.key;
@@ -667,11 +644,11 @@ function GuidelineCard({ icon, title, text }) {
 
 const styles = {
   pageContainer: { position: "relative", minHeight: "100vh", width: "100%", background: "#f8fafc", display: "flex" },
-  mainColumn: { position: "relative", minHeight: "100vh", flex: 1, transition: "margin-left 200ms ease", overflow: "hidden" },
+  mainColumn: { position: "relative", minHeight: "100vh", flex: 1, minWidth: 0, transition: "margin-left 200ms ease", overflow: "hidden" },
   pageBackground: { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundImage: "url(/images/dashboard1-bg.jpg)", backgroundSize: "cover", backgroundPosition: "center", backgroundAttachment: "fixed", zIndex: 0, pointerEvents: "none", filter: "blur(2px) saturate(1.05)", transform: "scale(1.03)" },
   pageOverlay: { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "linear-gradient(180deg, rgba(10, 25, 41, 0.28) 0%, rgba(10, 25, 41, 0.14) 35%, rgba(10, 25, 41, 0.32) 100%)", zIndex: 0, pointerEvents: "none" },
-  content: { position: "relative", zIndex: 1, minHeight: "100vh", width: "100%", display: "flex", flexDirection: "column", padding: "24px 32px 0", boxSizing: "border-box", maxWidth: 1440, margin: "0 auto" },
-  
+  content: { position: "relative", zIndex: 1, minHeight: "100vh", width: "100%", display: "flex", flexDirection: "column", padding: "20px 24px 0", boxSizing: "border-box", maxWidth: 1800, margin: "0 auto" },
+
   loadingContainer: { minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", background: "#0a1929" },
   loadingBackground: { position: "absolute", inset: 0, backgroundImage: "url(/images/loading-bg.jpg)", backgroundSize: "cover", backgroundPosition: "center", filter: "brightness(0.7)", zIndex: 0 },
   loadingOverlay: { position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(10,25,41,0.6), rgba(10,25,41,0.85))", zIndex: 0 },
@@ -702,12 +679,11 @@ const styles = {
   progressRingNumber: { fontSize: 22, fontWeight: 800, color: "#0a1929", lineHeight: 1 },
   progressRingLabel: { fontSize: 11, color: "#64748b", fontWeight: 600, marginTop: 2 },
 
-  kpiGrid: { display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 12, marginBottom: 24 },
-  kpiCard: { display: "flex", alignItems: "center", gap: 14, padding: "16px 18px", background: "#ffffff", borderRadius: 14, border: "1px solid rgba(10, 25, 41, 0.06)", boxShadow: "0 1px 3px rgba(10, 25, 41, 0.08)", transition: "transform 200ms ease, box-shadow 200ms ease" },
+  kpiCard: { display: "flex", alignItems: "center", gap: 14, padding: "16px 18px", background: "#ffffff", borderRadius: 14, border: "1px solid rgba(10, 25, 41, 0.06)", boxShadow: "0 1px 3px rgba(10, 25, 41, 0.08)", transition: "transform 200ms ease, box-shadow 200ms ease", minWidth: 0 },
   kpiIconBox: { width: 40, height: 40, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 700, flexShrink: 0 },
   kpiBody: { display: "flex", flexDirection: "column", minWidth: 0 },
   kpiValue: { fontSize: 24, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.02em" },
-  kpiLabel: { fontSize: 13, color: "#1e293b", fontWeight: 600, marginTop: 4, textTransform: "uppercase", letterSpacing: "0.05em" },
+  kpiLabel: { fontSize: 12, color: "#1e293b", fontWeight: 600, marginTop: 4, textTransform: "uppercase", letterSpacing: "0.04em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
 
   section: { marginBottom: 24 },
   sectionHeader: { display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 14, flexWrap: "wrap", gap: 12 },
