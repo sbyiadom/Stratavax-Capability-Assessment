@@ -7,8 +7,8 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [questions, setQuestions] = useState([]); // [{ id, question_text, section, competency, phase, question_type, self_rating_scale, evidence_weight, options: [{ id, text, score, display_order }] }]
-  const [answers, setAnswers] = useState({}); // qid -> { optionId, selfRating, startedAt }
+  const [questions, setQuestions] = useState([]);
+  const [answers, setAnswers] = useState({});
   const [currentIdx, setCurrentIdx] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
@@ -18,55 +18,23 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
         setLoading(true);
         setError(null);
 
-        // Questions
-        const { data: qData, error: qErr } = await supabase
-          .from('questions')
-          .select('id, question_text, section, competency, phase, question_type, self_rating_scale, evidence_weight, question_order')
-          .eq('assessment_id', assessmentId)
-          .eq('is_active', true)
-          .eq('suitable_for_self_assessment', true);
-        if (qErr) throw qErr;
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        if (!token) throw new Error('Not authenticated');
 
-        // Options
-        const ids = (qData || []).map((q) => q.id);
-        let optData = [];
-        if (ids.length) {
-          const { data: oData, error: oErr } = await supabase
-            .from('answers')
-            .select('id, question_id, answer_text, score, display_order, is_active')
-            .in('question_id', ids)
-            .eq('is_active', true)
-            .order('display_order', { ascending: true });
-          if (oErr) throw oErr;
-          optData = oData || [];
-        }
-
-        const byQ = new Map();
-        for (const o of optData) {
-          if (!byQ.has(o.question_id)) byQ.set(o.question_id, []);
-          byQ.get(o.question_id).push(o);
-        }
-
-        const enriched = (qData || []).map((q) => ({
-          ...q,
-          options: byQ.get(q.id) || [],
-        }));
-
-        // Sort: competency, then phase A before B, then question_order
-        enriched.sort((a, b) => {
-          const ca = a.competency || '';
-          const cb = b.competency || '';
-          if (ca !== cb) return ca.localeCompare(cb);
-          if (a.phase !== b.phase) return a.phase === 'A_predict' ? -1 : 1;
-          return (a.question_order || 0) - (b.question_order || 0);
+        const resp = await fetch(`/api/candidate/self-assessment/questions/${assessmentId}`, {
+          headers: { Authorization: `Bearer ${token}` },
         });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) throw new Error(data.error || 'Failed to load questions');
 
-        setQuestions(enriched);
-        // mark start time for first question
-        if (enriched[0]) {
+        const list = data.questions || [];
+        setQuestions(list);
+
+        if (list[0]) {
           setAnswers((prev) => ({
             ...prev,
-            [enriched[0].id]: { ...(prev[enriched[0].id] || {}), startedAt: Date.now() },
+            [list[0].id]: { ...(prev[list[0].id] || {}), startedAt: Date.now() },
           }));
         }
       } catch (e) {
@@ -80,7 +48,6 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
 
   const current = questions[currentIdx];
   const progress = questions.length ? Math.round((currentIdx / questions.length) * 100) : 0;
-
   const currentAnswer = current ? answers[current.id] : null;
 
   const canAdvance = useMemo(() => {
@@ -127,7 +94,7 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
 
       const payloadAnswers = questions.map((q) => {
         const a = answers[q.id] || {};
-        const correctOption = q.options.find((o) => Number(o.score) > 0)?.id ?? null;
+        const correctOption = q.options?.find((o) => Number(o.score) > 0)?.id ?? null;
         const timeSpentSec = a.startedAt ? Math.round((Date.now() - a.startedAt) / 1000) : 0;
         return {
           questionId: q.id,
@@ -157,6 +124,7 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
       if (!resp.ok || !result.success) {
         throw new Error(result.error || 'Submit failed');
       }
+
       if (onSubmitted) onSubmitted(result);
       else router.push(`/candidate/self-assessment/report/${sessionId}`);
     } catch (e) {
@@ -175,19 +143,16 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
 
   return (
     <div style={{ maxWidth: 820, margin: '0 auto', padding: 24 }}>
-      {/* Progress */}
       <div style={{ height: 6, background: '#e2e8f0', borderRadius: 4, marginBottom: 20 }}>
         <div style={{ width: `${progress}%`, height: '100%', background: 'linear-gradient(90deg,#6366f1,#4f46e5)', borderRadius: 4 }} />
       </div>
 
-      {/* Competency header */}
       <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', color: '#6366f1', textTransform: 'uppercase', marginBottom: 6 }}>
         {current.phase === 'A_predict' ? 'Self-Reflection' : 'Evidence'} · {competencyLabel(current.competency)}
       </div>
 
       <h2 style={{ fontSize: 22, fontWeight: 700, color: '#0a1929', margin: '0 0 20px' }}>{current.question_text}</h2>
 
-      {/* Phase A — Likert scale */}
       {current.phase === 'A_predict' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {current.options.map((opt) => {
@@ -218,7 +183,6 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
         </div>
       )}
 
-      {/* Phase B — scenario MCQ */}
       {current.phase === 'B_evidence' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {current.options.map((opt, i) => {
@@ -247,7 +211,6 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
         </div>
       )}
 
-      {/* Nav */}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 32 }}>
         <button
           type="button"
