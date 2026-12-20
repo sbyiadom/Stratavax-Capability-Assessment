@@ -23,6 +23,18 @@ export default function SelfAssessmentRunPage() {
         const resp = await fetch(`/api/candidate/self-assessment/session/${sessionId}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
+
+        const contentType = resp.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          const text = await resp.text();
+          console.error('Non-JSON response from session API:', resp.status, text.slice(0, 300));
+          throw new Error(
+            resp.status === 404
+              ? 'Session API not found (404). The self-assessment endpoint may not be deployed.'
+              : `Unexpected response (${resp.status}) from session API.`
+          );
+        }
+
         const data = await resp.json();
         if (!resp.ok || !data.success) {
           throw new Error(data.error || 'Session not found');
@@ -32,7 +44,6 @@ export default function SelfAssessmentRunPage() {
           router.replace(`/candidate/self-assessment/report/${sessionId}`);
           return;
         }
-
         setSession(data.session);
       } catch (e) {
         setError(e.message);
@@ -40,7 +51,6 @@ export default function SelfAssessmentRunPage() {
         setLoading(false);
       }
     }
-
     load();
   }, [router.isReady, sessionId, router]);
 
