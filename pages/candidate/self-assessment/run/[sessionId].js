@@ -12,33 +12,37 @@ export default function SelfAssessmentRunPage() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    if (!router.isReady || !sessionId) return;
+
     async function load() {
-      if (!sessionId) return;
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) { router.push('/login'); return; }
+        const { data: { session: authSession } } = await supabase.auth.getSession();
+        const token = authSession?.access_token;
+        if (!token) { router.push('/login'); return; }
 
-        const { data, error } = await supabase
-          .from('assessment_sessions')
-          .select('id, assessment_id, assessment_type_id, mode, status')
-          .eq('id', sessionId)
-          .eq('user_id', user.id)
-          .maybeSingle();
+        const resp = await fetch(`/api/candidate/self-assessment/session/${sessionId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) {
+          throw new Error(data.error || 'Session not found');
+        }
 
-        if (error || !data) throw new Error('Session not found');
-        if (data.status === 'completed') {
+        if (data.session.status === 'completed') {
           router.replace(`/candidate/self-assessment/report/${sessionId}`);
           return;
         }
-        setSession(data);
+
+        setSession(data.session);
       } catch (e) {
         setError(e.message);
       } finally {
         setLoading(false);
       }
     }
+
     load();
-  }, [sessionId, router]);
+  }, [router.isReady, sessionId, router]);
 
   if (loading) return <div style={{ padding: 24 }}>Loading…</div>;
   if (error) return <div style={{ padding: 24, color: '#b91c1c' }}>{error}</div>;
