@@ -6,6 +6,7 @@ import Head from "next/head";
 import { useRequireAuth } from "../../utils/requireAuth";
 import { supabase } from "../../supabase/client";
 import CandidateSidebar, { MobileMenuButton } from "../../components/CandidateSidebar";
+import SelfAssessmentSection from "../../components/SelfAssessmentSection";
 
 // ============================================================
 // PRESERVED HELPERS
@@ -222,7 +223,7 @@ export default function CandidateDashboard() {
     <div style={styles.pageContainer}>
       <Head><title>Dashboard | Stratavax</title></Head>
 
-      {/* Sidebar Wrapper - width 0 on mobile since it's fixed/off-canvas, real width on desktop */}
+      {/* Sidebar Wrapper */}
       <div style={{
         position: viewport.isMobile ? 'fixed' : 'relative',
         zIndex: 1000,
@@ -249,7 +250,7 @@ export default function CandidateDashboard() {
         <div onClick={() => setMobileNavOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
-      {/* Main column - NO marginLeft because flex sidebar already occupies space */}
+      {/* Main column — NO marginLeft because flex sidebar already occupies space */}
       <div style={styles.mainColumn}>
         <div style={styles.pageBackground} />
         <div style={styles.pageOverlay} />
@@ -327,6 +328,12 @@ export default function CandidateDashboard() {
             </div>
           )}
 
+          {/* ============================================================ */}
+          {/* SELF-ASSESSMENTS SECTION (new)                                */}
+          {/* ============================================================ */}
+          <SelfAssessmentSection />
+
+          {/* Assessment section */}
           <section style={styles.section}>
             <div style={styles.sectionHeader}>
               <div>
