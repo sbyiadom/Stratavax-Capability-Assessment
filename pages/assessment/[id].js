@@ -6,6 +6,8 @@
 // Phase 8.1 (2026-10-04): proctoring fix.
 // Phase 8.2 (2026-10-07): inactivity auto-submit.
 // Phase 8.3 (2026-11-13): Enterprise Autosave (retry queue) + Session Recovery.
+// v19 (self-assessment): early-return to dedicated self-assessment runner
+//      when session.mode === 'self' or ?mode=self is present.
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
@@ -759,6 +761,16 @@ function AssessmentContent() {
 
         const sessionData = await createOrGetSession(assessmentId, assessmentTypeId);
         if (sessionData) { setSession(sessionData); sessionIdRef.current = sessionData.id; }
+
+        // ============================================================
+        // SELF-ASSESSMENT BRANCH (v19) — early-return to the dedicated
+        // self-assessment runner page. The supervised flow below is
+        // untouched, so existing candidates are unaffected.
+        // ============================================================
+        if (sessionData?.mode === 'self' || router.query.mode === 'self') {
+          router.replace(`/candidate/self-assessment/run/${sessionData.id}`);
+          return;
+        }
 
         const durationSeconds = deriveDurationSeconds(sessionData);
         if (durationSeconds <= 0) throw new Error('Unable to determine session duration');
