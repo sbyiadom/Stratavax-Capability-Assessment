@@ -31,29 +31,6 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Not a self-assessment template' });
     }
 
-    // Cooldown check
-    const { data: lastSession } = await supabaseAdmin
-      .from('assessment_sessions')
-      .select('completed_at')
-      .eq('user_id', user.id)
-      .eq('assessment_type_id', assessmentTypeId)
-      .eq('mode', 'self')
-      .eq('status', 'completed')
-      .order('completed_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (lastSession?.completed_at) {
-      const cooldown = type.retake_cooldown_days ?? 90;
-      const next = new Date(new Date(lastSession.completed_at).getTime() + cooldown * 86400000);
-      if (new Date() < next) {
-        return res.status(429).json({
-          error: 'Retake cooldown active',
-          nextRetakeAt: next.toISOString(),
-        });
-      }
-    }
-
     // Find the assessment uuid
     const { data: assessment } = await supabaseAdmin
       .from('assessments')
@@ -68,14 +45,81 @@ export default async function handler(req, res) {
       return res.status(404).json({ error: 'No active assessment found for this template' });
     }
 
-    // Count questions for total_questions
+    // 1. If there's an in-progress session, RESUME it (returns the same session)
+    const { data: inProgress } = await supabaseAdmin
+      .from('assessment_sessions')
+      .select('id, status, started_at')
+      .eq('user_id', user.id)
+      .eq('assessment_id', assessment.id)
+      .eq('mode', 'self')
+      .eq('status', 'in_progress')
+      .order('started_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (inProgress) {
+      return res.status(200).json({
+        success: true,
+        sessionId: inProgress.id,
+        assessmentId: assessment.id,
+        resumed: true,
+      });
+    }
+
+    // 2. If there's a completed session, check cooldown
+    const { data: lastCompleted } = await supabaseAdmin
+      .from('assessment_sessions')
+      .select('completed_at')
+      .eq('user_id', user.id)
+      .eq('assessment_id', assessment.id)
+      .eq('mode', 'self')
+      .eq('status', 'completed')
+      .order('completed_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (lastCompleted?.completed_at) {
+      const cooldown = type.retake_cooldown_days ?? 90;
+      const next = new Date(new Date(lastCompleted.completed_at).getTime() + cooldown * 86400000);
+      if (new Date() < next) {
+        return res.status(429).json({
+          error: 'Retake cooldown active',
+          nextRetakeAt: next.toISOString(),
+        });
+      }
+
+      // Cooldown passed — we can reuse the row (unique constraint prevents insert).
+      // Reset it to in_progress so the candidate can retake.
+      const { error: resetErr } = await supabaseAdmin
+        .from('assessment_sessions')
+        .update({
+          status: 'in_progress',
+          started_at: new Date().toISOString(),
+          completed_at: null,
+          time_spent_seconds: 0,
+          total_time_spent: 0,
+          answered_questions: 0,
+          current_question_index: 0,
+        })
+        .eq('id', lastCompleted.id);
+      // we need the id, so use the value we already have
+
+      return res.status(200).json({
+        success: true,
+        sessionId: lastCompleted.id,
+        assessmentId: assessment.id,
+        resumed: false,
+        retake: true,
+      });
+    }
+
+    // 3. Otherwise insert a fresh session
     const { count: totalQuestions } = await supabaseAdmin
       .from('questions')
       .select('id', { count: 'exact', head: true })
       .eq('assessment_id', assessment.id)
       .eq('is_active', true);
 
-    // Create session
     const { data: session, error: sessionErr } = await supabaseAdmin
       .from('assessment_sessions')
       .insert({
@@ -102,7 +146,7 @@ export default async function handler(req, res) {
       totalQuestions: totalQuestions || 0,
     });
   } catch (err) {
-    console.error('self-assessment start error', err);
+    console.error('[self-assessment start] error:', err);
     return res.status(500).json({ error: err.message || 'Internal server error' });
   }
 }
