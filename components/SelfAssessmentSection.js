@@ -38,12 +38,14 @@ export default function SelfAssessmentSection() {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData?.session?.access_token;
       if (!token) throw new Error('Not authenticated');
+
       const resp = await fetch('/api/candidate/self-assessments/start', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ assessmentTypeId: item.typeId }),
       });
       const data = await resp.json();
+
       if (!resp.ok || !data.success) {
         if (resp.status === 429) {
           const days = Math.ceil((new Date(data.nextRetakeAt) - new Date()) / 86400000);
@@ -52,10 +54,9 @@ export default function SelfAssessmentSection() {
         }
         throw new Error(data.error || 'Could not start');
       }
-      // Navigate through the assessment runner which will detect mode=self
-      // and route to the dedicated self-assessment runner page.
-      const assessmentId = data.assessmentId || item.assessmentId;
-      router.push(`/assessment/${assessmentId}?mode=self&type=${item.typeId}`);
+
+      // Direct route to the self-assessment runner with the sessionId.
+      router.push(`/candidate/self-assessment/run/${data.sessionId}`);
     } catch (e) {
       alert(e.message);
     } finally {
@@ -64,6 +65,7 @@ export default function SelfAssessmentSection() {
   }
 
   if (loading) return null;
+
   if (error) {
     return (
       <section style={sectionStyles.wrap}>
@@ -74,6 +76,7 @@ export default function SelfAssessmentSection() {
       </section>
     );
   }
+
   if (!items.length) return null;
 
   return (
@@ -90,6 +93,7 @@ export default function SelfAssessmentSection() {
       <div style={sectionStyles.grid}>
         {items.map((item) => {
           const completed = item.status === 'completed';
+          const inProgress = item.status === 'in_progress';
           const canRetake = item.canRetake;
           const isStarting = startingId === item.typeId;
 
@@ -121,6 +125,14 @@ export default function SelfAssessmentSection() {
                       </button>
                     )}
                   </>
+                ) : inProgress ? (
+                  <button
+                    onClick={() => handleStart(item)}
+                    disabled={isStarting}
+                    style={{ ...sectionStyles.primaryBtn, background: 'linear-gradient(135deg,#d97706,#f59e0b)' }}
+                  >
+                    {isStarting ? 'Resuming…' : 'Resume self-assessment'}
+                  </button>
                 ) : (
                   <button
                     onClick={() => handleStart(item)}
@@ -145,11 +157,11 @@ const sectionStyles = {
   title: { fontSize: 18, fontWeight: 700, color: '#0a1929', margin: 0, letterSpacing: '-0.01em' },
   subtitle: { fontSize: 13, color: '#475569', margin: '3px 0 0 0', maxWidth: 640, lineHeight: 1.5 },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 14 },
-  card: { background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', borderRadius: 14, border: '1px solid rgba(255,255,255,0.6)', boxShadow: '0 4px 24px rgba(10,25,41,0.08)', padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 10 },
+  card: { background: 'rgba(255,255,255,0.96)', backdropFilter: 'blur(20px)', borderRadius: 14, border: '1px solid rgba(255,255,255,0.6)', boxShadow: '0 4px 24px rgba(10,25,41,0.08)', padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 10 },
   cardTop: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   badge: { fontSize: 10, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#4f46e5', background: 'rgba(99,102,241,0.12)', padding: '3px 9px', borderRadius: 50 },
   time: { fontSize: 12, color: '#64748b', fontWeight: 600 },
-  cardTitle: { fontSize: 16, fontWeight: 700, color: '#0a1929', margin: 0, letterSpacing: '-0.01em' },
+  cardTitle: { fontSize: 16, fontWeight: 700, color: '#0a1929', margin: 0 },
   cardDesc: { fontSize: 13, color: '#475569', margin: 0, lineHeight: 1.55, flex: 1 },
   cardFooter: { display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' },
   primaryBtn: { padding: '10px 18px', background: 'linear-gradient(135deg,#6366f1,#4f46e5)', color: 'white', border: 'none', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' },
