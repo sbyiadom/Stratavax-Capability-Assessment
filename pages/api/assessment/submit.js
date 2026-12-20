@@ -1,23 +1,10 @@
 // pages/api/assessment/submit.js
-// Version: submit-per-question-mode-v17
+// Version: submit-per-question-mode-v18 (adds self-assessment branch)
 //
-// v17 (2026-10-07):
-//   • Reduced MAX_REASONABLE_SECONDS from 8 hours to 3 hours, and now
-//     ACTUALLY CAPS totalSeconds when it exceeds the limit. Previously
-//     the limit was only logged — the raw value was still stored, which
-//     is why abandoned sessions showed durations like 85 hours (308,335
-//     seconds) in reports.
-//   • The client-side inactivity auto-submit (Phase 8.2 in
-//     pages/assessment/[id].js) prevents this from occurring going
-//     forward, and this cap is the server-side defence in depth.
-//
-// v16 (2026-10-04): removed per-response metadata.violations summation.
-// v15 (2026-10-04): fixed falsy-zero category accumulation.
-// v14 (2026-10-03): per-question scoring mode.
-// v13 (2026-10-02): clear stale candidate_competency_scores.
-// v12 (Phase 7E): frozen question set + post-submit drift check.
-// v11: competency scoring at end of submission (non-fatal).
-// v10: unified scoring engine in utils/scoring.js.
+// v18: Adds `mode === 'self'` branch. Self-assessment sessions are scored
+//      by comparing self-rating (Likert) vs. evidence (scenario MCQ),
+//      grouping per competency, writing self_assessment_results and
+//      self_assessment_guidance. The supervised flow is unchanged.
 
 import { createClient } from "@supabase/supabase-js";
 import {
@@ -26,7 +13,7 @@ import {
 } from "../../../utils/scoring";
 import { calculateCompetencyScores } from "../../../utils/competencyScoring";
 
-const SUBMIT_BUILD = "submit-per-question-mode-v17";
+const SUBMIT_BUILD = "submit-per-question-mode-v18";
 
 const PRACTICAL_ASSESSMENT_IDS = [
   'c2bc4994-1c4a-4094-a763-8d9d560b759e',
@@ -35,10 +22,6 @@ const PRACTICAL_ASSESSMENT_IDS = [
   '928f81fc-35ea-40ac-83cb-7c3a0c1c18dc'
 ];
 const NATIONAL_SERVICE_ASSESSMENT_ID = 'bdb9d46e-9fac-4d00-8478-1f649e7ac600';
-
-// v17: reduced from 8 hours to 3 hours and now enforced (not just logged).
-// Any assessment open for more than 3 hours is treated as abandoned; the
-// stored duration is capped so reports don't show 85-hour sessions.
 const MAX_REASONABLE_SECONDS = 3 * 60 * 60;
 
 function formatDuration(seconds) {
@@ -172,6 +155,299 @@ async function loadFrozenQuestions(serviceClient, sessionId) {
   };
 }
 
+// ============================================================
+// SELF-ASSESSMENT HELPERS
+// ============================================================
+
+function classifyPattern(selfAvg, evidenceScore) {
+  const selfNorm = selfAvg / 5;
+  const gap = selfNorm - evidenceScore;
+
+  if (selfNorm >= 0.7 && evidenceScore >= 0.7) return 'aligned_strength';
+  if (selfNorm >= 0.7 && evidenceScore < 0.5)  return 'blind_spot';
+  if (selfNorm <= 0.4 && evidenceScore >= 0.7) return 'hidden_strength';
+  if (selfNorm <= 0.4 && evidenceScore < 0.5)  return 'development_area';
+  if (gap > 0.25) return 'blind_spot';
+  if (gap < -0.25) return 'hidden_strength';
+  return 'aligned_strength';
+}
+
+function prettyCompetency(code) {
+  return String(code || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function buildSupervisorApproach(competency, pattern, selfAvg, evidenceScore) {
+  const label = prettyCompetency(competency).toLowerCase();
+  const base = {
+    competency,
+    pattern,
+    self_rating: Number(selfAvg.toFixed(2)),
+    evidence_score: Number(evidenceScore.toFixed(2)),
+  };
+
+  if (pattern === 'blind_spot') {
+    return {
+      ...base,
+      approach: 'Overconfident — validate with real work samples before delegating high-risk tasks.',
+      questions_to_ask: [
+        `Walk me through a recent task in ${label}. What decisions did you make?`,
+        'What would you do differently next time?',
+        'Which part of this felt most uncertain?',
+      ],
+      suggested_actions: [
+        `Assign one supervised task in ${label} within 2 weeks`,
+        'Pair with a peer strong in this area for one shift',
+        'Review one work sample together and give structured feedback',
+      ],
+      review_cadence: 'Weekly for 4 weeks, then fortnightly',
+    };
+  }
+
+  if (pattern === 'hidden_strength') {
+    return {
+      ...base,
+      approach: 'Underconfident — the evidence is stronger than the self-view. Build confidence through visibility and small leadership moments.',
+      questions_to_ask: [
+        `You rated ${label} low, but the evidence is strong. What made you unsure?`,
+        'What would help you trust your own judgement here?',
+        'Where could you mentor someone else in this area?',
+      ],
+      suggested_actions: [
+        `Invite the candidate to lead a short briefing in ${label}`,
+        'Give public recognition for a recent strong output',
+        'Assign a stretch task with a safety net',
+      ],
+      review_cadence: 'Fortnightly for 8 weeks',
+    };
+  }
+
+  if (pattern === 'development_area') {
+    return {
+      ...base,
+      approach: 'Low confidence and low evidence — build foundations first, then reassess.',
+      questions_to_ask: [
+        `What part of ${label} feels most unfamiliar?`,
+        'What support would help you feel ready?',
+        'What is one small win we could aim for in 30 days?',
+      ],
+      suggested_actions: [
+        'Provide foundational reading or a short course',
+        'Schedule a practice session before any formal assessment',
+        'Set a 30-day development goal and review weekly',
+      ],
+      review_cadence: 'Weekly for 6 weeks, then reassess',
+    };
+  }
+
+  return {
+    ...base,
+    approach: 'Aligned strength — candidate and evidence agree. Protect and stretch this strength.',
+    questions_to_ask: [
+      `What makes ${label} feel natural to you?`,
+      'Where could you stretch this strength next?',
+      'How can you help others in this area?',
+    ],
+    suggested_actions: [
+      `Give a stretch assignment in ${label}`,
+      'Ask the candidate to document a quick playbook for peers',
+      'Include this strength in the next review as a confirmed asset',
+    ],
+    review_cadence: 'Monthly check-in',
+  };
+}
+
+async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessionId, res }) {
+  try {
+    // 1. Load all questions for this assessment (with competency + phase)
+    const { data: questions, error: qErr } = await serviceClient
+      .from('questions')
+      .select('id, question_text, section, competency, phase, question_type, self_rating_scale, evidence_weight')
+      .eq('assessment_id', session.assessment_id)
+      .eq('is_active', true)
+      .eq('suitable_for_self_assessment', true);
+    if (qErr) throw qErr;
+
+    // 2. Load answers for these questions (to know correct option id = score > 0)
+    const qIds = (questions || []).map((q) => q.id);
+    let answerRows = [];
+    if (qIds.length) {
+      const { data: aData, error: aErr } = await serviceClient
+        .from('answers')
+        .select('id, question_id, score')
+        .in('question_id', qIds)
+        .eq('is_active', true);
+      if (aErr) throw aErr;
+      answerRows = aData || [];
+    }
+
+    const correctByQuestion = new Map();
+    for (const a of answerRows) {
+      if (Number(a.score) > 0) correctByQuestion.set(a.question_id, a.id);
+    }
+
+    // 3. Load the candidate's responses for this session
+    const { data: responses, error: rErr } = await serviceClient
+      .from('responses')
+      .select('question_id, answer_id, metadata')
+      .eq('session_id', sessionId);
+    if (rErr) throw rErr;
+
+    const responseByQuestion = new Map();
+    for (const r of (responses || [])) {
+      responseByQuestion.set(r.question_id, r);
+    }
+
+    // 4. Group by competency
+    const byComp = new Map();
+    for (const q of (questions || [])) {
+      if (!q.competency) continue;
+      if (!byComp.has(q.competency)) byComp.set(q.competency, { selfRatings: [], evidence: [] });
+      const bucket = byComp.get(q.competency);
+      const resp = responseByQuestion.get(q.id);
+
+      if (q.phase === 'A_predict') {
+        // self-rating: answer_id points at one of the Likert options; its score is the rating
+        if (resp?.answer_id) {
+          const chosen = answerRows.find((a) => Number(a.id) === Number(resp.answer_id));
+          const rating = chosen ? Number(chosen.score) : null;
+          if (rating && rating >= 1 && rating <= 5) bucket.selfRatings.push(rating);
+        }
+      } else if (q.phase === 'B_evidence') {
+        const correctId = correctByQuestion.get(q.id);
+        const isCorrect = resp?.answer_id != null && correctId != null && Number(resp.answer_id) === Number(correctId);
+        const weight = Number(q.evidence_weight) || 1;
+        bucket.evidence.push({ correct: isCorrect, weight });
+      }
+    }
+
+    // 5. Compute per-competency results + guidance
+    const competencyResults = [];
+    const supervisorApproach = [];
+    let totalGap = 0;
+    let gapCount = 0;
+
+    for (const [competency, bucket] of byComp.entries()) {
+      const selfAvg = bucket.selfRatings.length
+        ? bucket.selfRatings.reduce((s, v) => s + v, 0) / bucket.selfRatings.length
+        : null;
+
+      const totalW = bucket.evidence.reduce((s, e) => s + e.weight, 0);
+      const correctW = bucket.evidence.reduce((s, e) => s + (e.correct ? e.weight : 0), 0);
+      const evidenceScore = totalW > 0 ? correctW / totalW : null;
+
+      const safeSelf = selfAvg ?? 3;
+      const safeEvidence = evidenceScore ?? 0.5;
+      const pattern = classifyPattern(safeSelf, safeEvidence);
+      const gap = safeSelf / 5 - safeEvidence;
+
+      totalGap += Math.abs(gap);
+      gapCount += 1;
+
+      competencyResults.push({
+        competency,
+        self_rating_avg: selfAvg !== null ? Number(selfAvg.toFixed(2)) : null,
+        evidence_score: evidenceScore !== null ? Number(evidenceScore.toFixed(3)) : null,
+        self_vs_evidence_gap: Number(gap.toFixed(3)),
+        pattern,
+        question_count: bucket.selfRatings.length + bucket.evidence.length,
+      });
+
+      supervisorApproach.push(
+        buildSupervisorApproach(competency, pattern, safeSelf, safeEvidence)
+      );
+    }
+
+    const overallAlignment = gapCount > 0 ? Number((1 - totalGap / gapCount).toFixed(3)) : 0;
+
+    // 6. Write self_assessment_results (per competency)
+    if (competencyResults.length) {
+      await serviceClient
+        .from('self_assessment_results')
+        .delete()
+        .eq('session_id', sessionId);
+
+      const rows = competencyResults.map((r) => ({
+        session_id: sessionId,
+        candidate_id: user.id,
+        ...r,
+      }));
+      const { error: insErr } = await serviceClient.from('self_assessment_results').insert(rows);
+      if (insErr) console.error('[Submit][self] results insert error:', insErr);
+    }
+
+    // 7. Summary + upsert guidance
+    const strong = competencyResults.filter((r) => r.pattern === 'aligned_strength').length;
+    const blind = competencyResults.filter((r) => r.pattern === 'blind_spot').length;
+    const hidden = competencyResults.filter((r) => r.pattern === 'hidden_strength').length;
+    const dev = competencyResults.filter((r) => r.pattern === 'development_area').length;
+
+    const summary = [
+      `Candidate completed a self-assessment covering ${competencyResults.length} competencies.`,
+      `Overall alignment between self-view and evidence is ${(overallAlignment * 100).toFixed(0)}%.`,
+      `Patterns: ${strong} aligned strength(s), ${blind} blind spot(s), ${hidden} hidden strength(s), ${dev} development area(s).`,
+      blind > 0 ? 'Blind spots should be validated with real work samples before high-risk delegation.' : '',
+      hidden > 0 ? 'Hidden strengths are worth surfacing — the candidate is underconfident relative to evidence.' : '',
+      dev > 0 ? 'Development areas should be addressed with structured foundation and practice before formal reassessment.' : '',
+    ].filter(Boolean).join(' ');
+
+    const { error: guideErr } = await serviceClient
+      .from('self_assessment_guidance')
+      .upsert({
+        candidate_id: user.id,
+        session_id: sessionId,
+        assessment_type_id: session.assessment_type_id || null,
+        summary,
+        overall_alignment: overallAlignment,
+        strengths: competencyResults.filter((r) =>
+          r.pattern === 'aligned_strength' || r.pattern === 'hidden_strength'
+        ),
+        development_areas: competencyResults.filter((r) => r.pattern === 'development_area'),
+        blind_spots: competencyResults.filter((r) => r.pattern === 'blind_spot'),
+        hidden_strengths: competencyResults.filter((r) => r.pattern === 'hidden_strength'),
+        supervisor_approach: supervisorApproach,
+      }, { onConflict: 'session_id' });
+    if (guideErr) console.error('[Submit][self] guidance upsert error:', guideErr);
+
+    // 8. Mark session completed
+    const completedAt = new Date().toISOString();
+    const startedAt = session.started_at || session.created_at;
+    let totalSeconds = startedAt
+      ? Math.floor((new Date(completedAt) - new Date(startedAt)) / 1000)
+      : 0;
+    if (totalSeconds > MAX_REASONABLE_SECONDS) totalSeconds = MAX_REASONABLE_SECONDS;
+    if (totalSeconds < 0) totalSeconds = 0;
+
+    await serviceClient
+      .from('assessment_sessions')
+      .update({
+        mode: 'self',
+        status: 'completed',
+        completed_at: completedAt,
+        time_spent_seconds: totalSeconds,
+        total_time_spent: totalSeconds,
+        answered_questions: (responses || []).length,
+        total_questions: (questions || []).length,
+      })
+      .eq('id', sessionId);
+
+    return res.status(200).json({
+      success: true,
+      mode: 'self',
+      sessionId,
+      overallAlignment,
+      competencyResults,
+      supervisorApproach,
+    });
+  } catch (err) {
+    console.error('[Submit][self] error:', err);
+    return res.status(500).json({
+      success: false,
+      error: err.message || 'Self-assessment submit failed',
+      diagnosticCode: 'SELF_SUBMIT_ERROR',
+    });
+  }
+}
+
 export default async function handler(req, res) {
   console.log(`[Submit] Build: ${SUBMIT_BUILD}`);
   console.log(`[Submit] Method: ${req.method}`);
@@ -230,6 +506,26 @@ export default async function handler(req, res) {
     }
 
     console.log(`[Submit] Session found: ${session.id}, assessment_id: ${session.assessment_id}`);
+
+    // ============================================================
+    // SELF-ASSESSMENT BRANCH — added in v18, supervised flow untouched.
+    // ============================================================
+    if (session.mode === 'self') {
+      if (!session.assessment_id) {
+        return res.status(409).json({
+          success: false,
+          error: "Self-assessment session is missing assessment_id",
+          diagnosticCode: "MISSING_ASSESSMENT_ID",
+        });
+      }
+      return await handleSelfAssessmentSubmit({
+        serviceClient,
+        user: userData.user,
+        session,
+        sessionId,
+        res,
+      });
+    }
 
     if (!session.assessment_id) {
       console.error("[Submit] Session missing assessment_id");
@@ -445,8 +741,6 @@ export default async function handler(req, res) {
     let totalTabSwitches = Number(summary.tabSwitches) || 0;
     const externalUrlsVisited = Array.isArray(proctoring.externalUrls) ? proctoring.externalUrls.length : 0;
 
-    // v16: trust summary; log a warning only in non-prod if per-question sums
-    // look suspicious.
     if (process.env.NODE_ENV !== "production" && responses && responses.length > 0) {
       const responseMetadata = responses.map(r => r.metadata || {});
       const summedPerQuestion = responseMetadata.reduce(
@@ -497,8 +791,6 @@ export default async function handler(req, res) {
       totalSeconds = Math.floor((new Date(completedAt) - new Date(session.created_at)) / 1000);
     }
 
-    // v17: enforce the cap. The client-side inactivity auto-submit prevents
-    // abandoned sessions going forward; this is defence in depth.
     if (totalSeconds > MAX_REASONABLE_SECONDS) {
       console.warn(`[Submit] Capping total time from ${totalSeconds}s to ${MAX_REASONABLE_SECONDS}s (session likely abandoned)`);
       totalSeconds = MAX_REASONABLE_SECONDS;
@@ -664,7 +956,6 @@ export default async function handler(req, res) {
       console.warn('[Submit] Drift check errored (non-fatal):', driftErr?.message || driftErr);
     }
 
-    // STEP 19: COMPETENCY SCORING (NON-FATAL)
     try {
       const validQuestionIds = questions
         .map(q => q.id)
