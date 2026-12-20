@@ -219,19 +219,20 @@ export default function CandidateDashboard() {
 
   if (!session) return null;
 
+  const sidebarWidth = viewport.isMobile ? 0 : viewport.isTablet ? 72 : 260;
+
   return (
     <div style={styles.pageContainer}>
       <Head><title>Dashboard | Stratavax</title></Head>
 
-      {/* Sidebar Wrapper */}
+      {/* Sidebar — FIXED on all viewports. Mobile is off-canvas. */}
       <div style={{
-        position: viewport.isMobile ? 'fixed' : 'relative',
+        position: 'fixed',
         zIndex: 1000,
         height: '100vh',
         top: 0,
         left: 0,
         width: viewport.isMobile ? '260px' : viewport.isTablet ? '72px' : '260px',
-        flexShrink: 0,
         transform: viewport.isMobile ? (mobileNavOpen ? 'translateX(0)' : 'translateX(-100%)') : 'none',
         transition: 'transform 220ms cubic-bezier(0.4, 0, 0.2, 1)',
       }}>
@@ -250,8 +251,8 @@ export default function CandidateDashboard() {
         <div onClick={() => setMobileNavOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
-      {/* Main column — NO marginLeft because flex sidebar already occupies space */}
-      <div style={styles.mainColumn}>
+      {/* Main column — padded left to make room for the fixed sidebar */}
+      <div style={{ ...styles.mainColumn, marginLeft: `${sidebarWidth}px` }}>
         <div style={styles.pageBackground} />
         <div style={styles.pageOverlay} />
 
@@ -328,9 +329,13 @@ export default function CandidateDashboard() {
             </div>
           )}
 
-          {/* ============================================================ */}
-          {/* SELF-ASSESSMENTS SECTION (new)                                */}
-          {/* ============================================================ */}
+          {/* Self-Assessment section header card */}
+          <div style={styles.sectionHeaderCard}>
+            <h3 style={styles.sectionHeaderTitle}>Self-Assessments</h3>
+            <p style={styles.sectionHeaderSub}>
+              Reflect on how you see yourself, compare with evidence, and get a coaching plan. Not graded.
+            </p>
+          </div>
           <SelfAssessmentSection />
 
           {/* Assessment section */}
@@ -650,8 +655,8 @@ function GuidelineCard({ icon, title, text }) {
 }
 
 const styles = {
-  pageContainer: { position: "relative", minHeight: "100vh", width: "100%", background: "#f8fafc", display: "flex" },
-  mainColumn: { position: "relative", minHeight: "100vh", flex: 1, minWidth: 0, transition: "margin-left 200ms ease", overflow: "hidden" },
+  pageContainer: { position: "relative", minHeight: "100vh", width: "100%", background: "#f8fafc" },
+  mainColumn: { position: "relative", minHeight: "100vh", transition: "margin-left 220ms ease", overflow: "hidden" },
   pageBackground: { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, backgroundImage: "url(/images/dashboard1-bg.jpg)", backgroundSize: "cover", backgroundPosition: "center", backgroundAttachment: "fixed", zIndex: 0, pointerEvents: "none", filter: "blur(2px) saturate(1.05)", transform: "scale(1.03)" },
   pageOverlay: { position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "linear-gradient(180deg, rgba(10, 25, 41, 0.28) 0%, rgba(10, 25, 41, 0.14) 35%, rgba(10, 25, 41, 0.32) 100%)", zIndex: 0, pointerEvents: "none" },
   content: { position: "relative", zIndex: 1, minHeight: "100vh", width: "100%", display: "flex", flexDirection: "column", padding: "20px 24px 0", boxSizing: "border-box", maxWidth: 1800, margin: "0 auto" },
@@ -697,6 +702,10 @@ const styles = {
   sectionTitle: { fontSize: 18, fontWeight: 700, color: "#0a1929", margin: 0, letterSpacing: "-0.01em" },
   sectionSubtitle: { fontSize: 13, color: "#475569", margin: "3px 0 0 0" },
   sectionCount: { fontSize: 12, fontWeight: 600, color: "#334155", padding: "6px 14px", background: "rgba(255,255,255,0.9)", backdropFilter: "blur(20px)", borderRadius: 50, border: "1px solid rgba(255, 255, 255, 0.5)", whiteSpace: "nowrap" },
+
+  sectionHeaderCard: { background: "rgba(255,255,255,0.92)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", borderRadius: 14, padding: "16px 22px", border: "1px solid rgba(255, 255, 255, 0.5)", boxShadow: "0 1px 3px rgba(10, 25, 41, 0.08)", marginBottom: 14 },
+  sectionHeaderTitle: { fontSize: 18, fontWeight: 700, color: "#0a1929", margin: 0, letterSpacing: "-0.01em" },
+  sectionHeaderSub: { fontSize: 13, color: "#475569", margin: "4px 0 0 0", maxWidth: 640, lineHeight: 1.5 },
 
   filterChips: { display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" },
   filterChip: { display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 14px", border: "1px solid", borderRadius: 50, cursor: "pointer", fontFamily: "inherit", fontSize: 13, transition: "all 150ms ease", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)" },
