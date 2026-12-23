@@ -109,12 +109,15 @@ export default function SelfAssessmentSection() {
               <div style={sectionStyles.cardFooter}>
                 {completed ? (
                   <>
-                    <button
-                      onClick={() => router.push(`/candidate/self-assessment/report/${item.sessionId}`)}
-                      style={sectionStyles.primaryBtn}
-                    >
-                      View reflection report
-                    </button>
+                    <div style={sectionStyles.completedState}>
+                      <span style={sectionStyles.completedIcon}>✓</span>
+                      <div>
+                        <div style={sectionStyles.completedTitle}>Reflection completed</div>
+                        <div style={sectionStyles.completedNote}>
+                          Your supervisor can share the report with you.
+                        </div>
+                      </div>
+                    </div>
                     {canRetake && (
                       <button
                         onClick={() => handleStart(item)}
@@ -163,9 +166,13 @@ const sectionStyles = {
   time: { fontSize: 12, color: '#64748b', fontWeight: 600 },
   cardTitle: { fontSize: 16, fontWeight: 700, color: '#0a1929', margin: 0 },
   cardDesc: { fontSize: 13, color: '#475569', margin: 0, lineHeight: 1.55, flex: 1 },
-  cardFooter: { display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' },
+  cardFooter: { display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap', alignItems: 'center' },
   primaryBtn: { padding: '10px 18px', background: 'linear-gradient(135deg,#6366f1,#4f46e5)', color: 'white', border: 'none', borderRadius: 10, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' },
   secondaryBtn: { padding: '10px 16px', background: 'white', color: '#334155', border: '1px solid #e2e8f0', borderRadius: 10, fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' },
+  completedState: { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(34,197,94,0.08)', border: '1px solid rgba(34,197,94,0.2)', borderRadius: 10, flex: 1, minWidth: 200 },
+  completedIcon: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 24, height: 24, borderRadius: '50%', background: '#16a34a', color: 'white', fontWeight: 700, fontSize: 13, flexShrink: 0 },
+  completedTitle: { fontSize: 13, fontWeight: 700, color: '#166534' },
+  completedNote: { fontSize: 11.5, color: '#15803d', marginTop: 1 },
   errorBox: { padding: '12px 16px', borderRadius: 12, background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', color: '#b91c1c', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13.5, gap: 12 },
   retry: { padding: '6px 14px', background: '#ef4444', color: 'white', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600 },
 };
