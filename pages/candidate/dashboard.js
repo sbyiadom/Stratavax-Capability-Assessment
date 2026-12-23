@@ -31,31 +31,43 @@ const ASSESSMENT_COLORS = {
   practical_quality:        { gradient: "linear-gradient(135deg, #1b5e20 0%, #004d40 100%)", border: "#1b5e20", light: "rgba(27, 94, 32, 0.08)",    glow: "rgba(27, 94, 32, 0.25)" },
 };
 
-function getAssessmentColor(typeCode) { return ASSESSMENT_COLORS[typeCode] || ASSESSMENT_COLORS.general; }
+function getAssessmentColor(typeCode) {
+  return ASSESSMENT_COLORS[typeCode] || ASSESSMENT_COLORS.general;
+}
 
 function getExpirationStatus(expiresAt) {
   if (!expiresAt) return { status: "no_expiry", label: "", color: "", days: null };
   const now = new Date();
   const expiry = new Date(expiresAt);
-  const diffDays = Math.ceil((expiry - now) / (1000 * 60 * 60 * 24));
-  if (diffDays < 0)   return { status: "expired", label: "EXPIRED", color: "#dc2626", days: diffDays };
-  if (diffDays === 0) return { status: "today", label: "Expires Today", color: "#f59e0b", days: 0 };
-  if (diffDays <= 7)  return { status: "soon", label: `${diffDays} days remaining`, color: "#f59e0b", days: diffDays };
-  return { status: "ok", label: `${diffDays} days remaining`, color: "#16a34a", days: diffDays };
+  const diffTime = expiry - now;
+  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+  if (diffDays < 0)      return { status: "expired", label: "EXPIRED",                  color: "#dc2626", days: diffDays };
+  if (diffDays === 0)    return { status: "today",   label: "Expires Today",            color: "#f59e0b", days: 0 };
+  if (diffDays <= 7)     return { status: "soon",    label: `${diffDays} days remaining`, color: "#f59e0b", days: diffDays };
+  return                        { status: "ok",      label: `${diffDays} days remaining`, color: "#16a34a", days: diffDays };
 }
 
-function isNationalServiceAssessment(a) { return a?.isNationalService || a?.typeCode === "national_service"; }
-function isPracticalAssessment(a) { return a?.typeCode && a.typeCode.startsWith("practical_"); }
-function getDisplayQuestionCount(a) {
-  if (isNationalServiceAssessment(a)) return a.questionCount || 80;
-  if (isPracticalAssessment(a))       return a.questionCount || 40;
-  return a.questionCount || 100;
+function isNationalServiceAssessment(assessment) {
+  return assessment?.isNationalService || assessment?.typeCode === "national_service";
 }
-function getDisplayTimeLimitMinutes(a) {
-  if (isNationalServiceAssessment(a)) return a.timeLimitMinutes || 90;
-  if (isPracticalAssessment(a))       return a.timeLimitMinutes || 90;
-  return a.timeLimitMinutes || 120;
+
+function isPracticalAssessment(assessment) {
+  return assessment?.typeCode && assessment.typeCode.startsWith("practical_");
 }
+
+function getDisplayQuestionCount(assessment) {
+  if (isNationalServiceAssessment(assessment)) return assessment.questionCount || 80;
+  if (isPracticalAssessment(assessment))       return assessment.questionCount || 40;
+  return assessment.questionCount || 100;
+}
+
+function getDisplayTimeLimitMinutes(assessment) {
+  if (isNationalServiceAssessment(assessment)) return assessment.timeLimitMinutes || 90;
+  if (isPracticalAssessment(assessment))       return assessment.timeLimitMinutes || 90;
+  return assessment.timeLimitMinutes || 120;
+}
+
 function getShortName(title, isNationalService) {
   if (isNationalService) return "National Service";
   if (!title) return "Assessment";
@@ -68,6 +80,7 @@ function getShortName(title, isNationalService) {
   }
   return short || original;
 }
+
 function getStatusInfo(status) {
   switch (status) {
     case "unblocked":   return { bg: "rgba(34, 197, 94, 0.12)",  color: "#16a34a", label: "Ready to Start", dot: "#16a34a" };
@@ -76,10 +89,12 @@ function getStatusInfo(status) {
     default:            return { bg: "rgba(148, 163, 184, 0.12)", color: "#64748b", label: "Blocked",        dot: "#64748b" };
   }
 }
+
 function formatDate(value) {
   if (!value) return "N/A";
-  try { return new Date(value).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }); }
-  catch { return value; }
+  try {
+    return new Date(value).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  } catch { return value; }
 }
 
 const FILTERS = [
@@ -89,13 +104,17 @@ const FILTERS = [
   { key: "completed",   label: "Completed",   statuses: ["completed"],                           color: "#2563eb" },
   { key: "blocked",     label: "Blocked",     statuses: ["blocked", "locked", null, undefined], color: "#64748b" },
 ];
-function matchesFilter(a, key) {
-  if (key === "all") return true;
-  const f = FILTERS.find((x) => x.key === key);
-  if (!f || !f.statuses) return true;
-  return f.statuses.includes(a.status);
+
+function matchesFilter(assessment, filterKey) {
+  if (filterKey === "all") return true;
+  const filter = FILTERS.find((f) => f.key === filterKey);
+  if (!filter || !filter.statuses) return true;
+  return filter.statuses.includes(assessment.status);
 }
 
+// ============================================================
+// COMPONENT
+// ============================================================
 export default function CandidateDashboard() {
   const router = useRouter();
   const { session, loading: authLoading } = useRequireAuth();
@@ -129,6 +148,15 @@ export default function CandidateDashboard() {
     fetchDashboardData();
   }, [session]);
 
+  // Sync activeFilter with ?filter= query param from sidebar links
+  useEffect(() => {
+    if (!router.isReady) return;
+    const qf = router.query.filter;
+    if (typeof qf === "string" && ["all", "ready", "in_progress", "completed", "blocked"].includes(qf)) {
+      setActiveFilter(qf);
+    }
+  }, [router.isReady, router.query.filter]);
+
   useEffect(() => {
     if (!drawerOpen) return;
     function onKey(e) { if (e.key === "Escape") setDrawerOpen(false); }
@@ -147,7 +175,8 @@ export default function CandidateDashboard() {
 
   async function fetchDashboardData() {
     try {
-      setLoading(true); setError(null);
+      setLoading(true);
+      setError(null);
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData?.session?.access_token;
       if (!token) { setError("Not authenticated"); setLoading(false); return; }
@@ -170,10 +199,10 @@ export default function CandidateDashboard() {
     }
   }
 
-  function handleStartAssessment(id) { router.push(`/assessment/${id}`); }
+  function handleStartAssessment(assessmentId) { router.push(`/assessment/${assessmentId}`); }
   async function handleSignOut() { await supabase.auth.signOut(); router.push("/login"); }
 
-  const handleOpenDetail = useCallback((a) => { setSelectedAssessment(a); setDrawerOpen(true); }, []);
+  const handleOpenDetail = useCallback((assessment) => { setSelectedAssessment(assessment); setDrawerOpen(true); }, []);
   const handleCloseDrawer = useCallback(() => { setDrawerOpen(false); }, []);
 
   const filteredAssessments = useMemo(() => assessments.filter((a) => matchesFilter(a, activeFilter)), [assessments, activeFilter]);
@@ -199,8 +228,6 @@ export default function CandidateDashboard() {
 
   if (!session) return null;
 
-  const sidebarWidth = viewport.isMobile ? 0 : viewport.isTablet ? 72 : 260;
-
   return (
     <div style={styles.pageContainer}>
       <Head><title>Dashboard | Stratavax</title></Head>
@@ -222,6 +249,13 @@ export default function CandidateDashboard() {
           activePath="/candidate/dashboard"
           onCloseMobile={() => setMobileNavOpen(false)}
           showCloseButton={viewport.isMobile}
+          filterCounts={{
+            all: assessments.length,
+            ready: filterCounts.ready,
+            in_progress: filterCounts.in_progress,
+            completed: filterCounts.completed,
+            blocked: filterCounts.blocked,
+          }}
         />
       </div>
 
@@ -229,7 +263,7 @@ export default function CandidateDashboard() {
         <div onClick={() => setMobileNavOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
-      <div style={{ ...styles.mainColumn, marginLeft: `${sidebarWidth}px` }}>
+      <div style={{ ...styles.mainColumn, marginLeft: viewport.isMobile ? 0 : viewport.isTablet ? '72px' : '260px' }}>
         <div style={styles.pageBackground} />
         <div style={styles.pageOverlay} />
 
@@ -304,7 +338,7 @@ export default function CandidateDashboard() {
             </div>
           )}
 
-          {/* Self-Assessments — heading rendered inside the component */}
+          {/* Self-Assessments */}
           <SelfAssessmentSection />
 
           <section style={styles.section}>
@@ -563,6 +597,7 @@ function KpiCard({ label, value, accent, icon }) {
     </div>
   );
 }
+
 function GuidelineCard({ icon, title, text }) {
   return (
     <div style={styles.guidelineCard}>
