@@ -3,7 +3,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
 import { supabase } from '../supabase/client';
 
-export default function SelfAssessmentRunner({ sessionId, assessmentId, assessmentTypeId, onSubmitted }) {
+export default function SelfAssessmentRunner({
+  sessionId,
+  assessmentId,
+  assessmentTypeId,
+  onSubmitted,
+}) {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -13,6 +18,17 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    if (!assessmentId) {
+      console.warn('[SelfAssessmentRunner] assessmentId is missing:', {
+        sessionId,
+        assessmentId,
+        assessmentTypeId,
+      });
+      setLoading(false);
+      setError('Missing assessmentId — the session is missing an assessment link.');
+      return;
+    }
+
     async function load() {
       try {
         setLoading(true);
@@ -22,11 +38,14 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
         const token = session?.access_token;
         if (!token) throw new Error('Not authenticated');
 
-        const resp = await fetch(`/api/candidate/self-assessment/questions/${assessmentId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const resp = await fetch(
+          `/api/candidate/self-assessment/questions/${assessmentId}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
         const data = await resp.json();
-        if (!resp.ok || !data.success) throw new Error(data.error || 'Failed to load questions');
+        if (!resp.ok || !data.success) {
+          throw new Error(data.error || 'Failed to load questions');
+        }
 
         const list = data.questions || [];
         setQuestions(list);
@@ -43,11 +62,14 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
         setLoading(false);
       }
     }
-    if (assessmentId) load();
-  }, [assessmentId]);
+
+    load();
+  }, [assessmentId, assessmentTypeId, sessionId]);
 
   const current = questions[currentIdx];
-  const progress = questions.length ? Math.round((currentIdx / questions.length) * 100) : 0;
+  const progress = questions.length
+    ? Math.round((currentIdx / questions.length) * 100)
+    : 0;
   const currentAnswer = current ? answers[current.id] : null;
 
   const canAdvance = useMemo(() => {
@@ -94,8 +116,11 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
 
       const payloadAnswers = questions.map((q) => {
         const a = answers[q.id] || {};
-        const correctOption = q.options?.find((o) => Number(o.score) > 0)?.id ?? null;
-        const timeSpentSec = a.startedAt ? Math.round((Date.now() - a.startedAt) / 1000) : 0;
+        const correctOption =
+          q.options?.find((o) => Number(o.score) > 0)?.id ?? null;
+        const timeSpentSec = a.startedAt
+          ? Math.round((Date.now() - a.startedAt) / 1000)
+          : 0;
         return {
           questionId: q.id,
           competency: q.competency,
@@ -111,7 +136,10 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
 
       const resp = await fetch('/api/assessment/submit', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({
           sessionId,
           mode: 'self',
@@ -125,8 +153,14 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
         throw new Error(result.error || 'Submit failed');
       }
 
-      if (onSubmitted) onSubmitted(result);
-      else router.push(`/candidate/self-assessment/report/${sessionId}`);
+      // After a successful submit, hand off to the dashboard.
+      // The reflection report is rendered inside the existing
+      // supervisor reports flow (StratavaxReport → mode === 'self').
+      if (onSubmitted) {
+        onSubmitted(result);
+      } else {
+        router.push(`/candidate/dashboard`);
+      }
     } catch (e) {
       setError(e.message);
     } finally {
@@ -136,22 +170,65 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
 
   if (loading) return <div style={{ padding: 24 }}>Loading self-assessment…</div>;
   if (error) return <div style={{ padding: 24, color: '#b91c1c' }}>{error}</div>;
-  if (!questions.length) return <div style={{ padding: 24 }}>No self-assessment questions configured yet.</div>;
+  if (!questions.length) {
+    return (
+      <div style={{ padding: 24 }}>
+        No self-assessment questions configured yet.
+      </div>
+    );
+  }
 
   const competencyLabel = (code) =>
-    (code || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    (code || '')
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
 
   return (
     <div style={{ maxWidth: 820, margin: '0 auto', padding: 24 }}>
-      <div style={{ height: 6, background: '#e2e8f0', borderRadius: 4, marginBottom: 20 }}>
-        <div style={{ width: `${progress}%`, height: '100%', background: 'linear-gradient(90deg,#6366f1,#4f46e5)', borderRadius: 4 }} />
+      {/* Progress */}
+      <div
+        style={{
+          height: 6,
+          background: '#e2e8f0',
+          borderRadius: 4,
+          marginBottom: 20,
+        }}
+      >
+        <div
+          style={{
+            width: `${progress}%`,
+            height: '100%',
+            background: 'linear-gradient(90deg,#6366f1,#4f46e5)',
+            borderRadius: 4,
+          }}
+        />
       </div>
 
-      <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.1em', color: '#6366f1', textTransform: 'uppercase', marginBottom: 6 }}>
-        {current.phase === 'A_predict' ? 'Self-Reflection' : 'Evidence'} · {competencyLabel(current.competency)}
+      {/* Competency + phase header */}
+      <div
+        style={{
+          fontSize: 12,
+          fontWeight: 700,
+          letterSpacing: '0.1em',
+          color: '#6366f1',
+          textTransform: 'uppercase',
+          marginBottom: 6,
+        }}
+      >
+        {current.phase === 'A_predict' ? 'Self-Reflection' : 'Evidence'} ·{' '}
+        {competencyLabel(current.competency)}
       </div>
 
-      <h2 style={{ fontSize: 22, fontWeight: 700, color: '#0a1929', margin: '0 0 20px' }}>{current.question_text}</h2>
+      <h2
+        style={{
+          fontSize: 22,
+          fontWeight: 700,
+          color: '#0a1929',
+          margin: '0 0 20px',
+        }}
+      >
+        {current.question_text}
+      </h2>
 
       {current.phase === 'A_predict' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -176,7 +253,14 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
                 }}
               >
                 <span>{opt.answer_text}</span>
-                <span style={{ fontWeight: 700, color: active ? '#4f46e5' : '#94a3b8' }}>{opt.score}</span>
+                <span
+                  style={{
+                    fontWeight: 700,
+                    color: active ? '#4f46e5' : '#94a3b8',
+                  }}
+                >
+                  {opt.score}
+                </span>
               </button>
             );
           })}
@@ -204,14 +288,22 @@ export default function SelfAssessmentRunner({ sessionId, assessmentId, assessme
                   cursor: 'pointer',
                 }}
               >
-                <strong style={{ marginRight: 8 }}>{letter}.</strong> {opt.answer_text}
+                <strong style={{ marginRight: 8 }}>{letter}.</strong>{' '}
+                {opt.answer_text}
               </button>
             );
           })}
         </div>
       )}
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 32 }}>
+      {/* Nav */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          marginTop: 32,
+        }}
+      >
         <button
           type="button"
           disabled={currentIdx === 0}
