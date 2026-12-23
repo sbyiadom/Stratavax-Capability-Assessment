@@ -1,7 +1,7 @@
-// pages/api/candidate/dashboard.js - DYNAMIC SECTIONS
+// pages/api/candidate/dashboard.js - DYNAMIC SECTIONS + self-assessment KPI exclusion
 // Adds a `sections` array per assessment card, queried from unique_questions.
-// This makes the "Assessment Areas" list always reflect current content,
-// instead of relying on hardcoded arrays that go stale after every rebuild.
+// Self-assessment template rows are excluded from the supervised KPI / card list
+// (they live in the separate Self-Assessments section on the dashboard).
 
 import { createClient } from '@supabase/supabase-js';
 
@@ -13,6 +13,11 @@ const PRACTICAL_ASSESSMENT_IDS = [
 ];
 
 const NATIONAL_SERVICE_ASSESSMENT_ID = 'bdb9d46e-9fac-4d00-8478-1f649e7ac600';
+
+// Self-assessment template type id (Career Readiness Reflection) — excluded from KPI
+// and the supervised card list. The dashboard's Self-Assessments section lists
+// these separately via /api/candidate/self-assessments.
+const SELF_ASSESSMENT_TYPE_ID = 29;
 
 const ASSESSMENT_TYPE_CODE_MAP = {
   '17003efb-923f-49a5-bdeb-e4996c864a87': 'general',
@@ -93,7 +98,6 @@ async function loadSectionsByAssessmentType(serviceClient, typeIds) {
     }
   });
 
-  // Convert maps to sorted arrays
   const result = {};
   for (const tid of Object.keys(sectionsByType)) {
     result[tid] = Array.from(sectionsByType[tid].values())
@@ -142,11 +146,12 @@ export default async function handler(req, res) {
 
     const candidateName = profile?.full_name || userData.user.user_metadata?.full_name || 'Candidate';
 
-    // STEP 2: Candidate assessments
+    // STEP 2: Candidate assessments — SUPERVISED ONLY (exclude self-assessment type)
     let { data: candidateAssessments, error: caError } = await serviceClient
       .from('candidate_assessments')
       .select('*')
-      .eq('user_id', userId);
+      .eq('user_id', userId)
+      .neq('assessment_type_id', SELF_ASSESSMENT_TYPE_ID);
 
     if (caError) {
       console.error('[API] Candidate assessments error:', caError);
@@ -194,7 +199,8 @@ export default async function handler(req, res) {
           const { data: refreshedData } = await serviceClient
             .from('candidate_assessments')
             .select('*')
-            .eq('user_id', userId);
+            .eq('user_id', userId)
+            .neq('assessment_type_id', SELF_ASSESSMENT_TYPE_ID);
 
           candidateAssessments = refreshedData || [];
         }
@@ -311,7 +317,6 @@ export default async function handler(req, res) {
 
       const typeName = resolvedTypeName || mappedTitle || fallbackTypeName;
 
-      // Attach dynamically-loaded sections
       const sections = sectionsByType[assessmentData.assessment_type_id] || [];
 
       return {
