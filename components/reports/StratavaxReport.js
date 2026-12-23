@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabase/client';
 import CompetencyReport from './CompetencyReport';
+import SelfAssessmentReflectionView from './SelfAssessmentReflectionView';
 import {
   getBandKey,
   pickNarrative,
@@ -268,6 +269,19 @@ export default function StratavaxReport({
   const [hasFetched, setHasFetched] = useState(false);
 
   const reportData = result?.report_data || result || {};
+
+  // Self-assessment reflection — dedicated view, no score/recommendation
+  if (reportData?.mode === 'self') {
+    return (
+      <SelfAssessmentReflectionView
+        reportData={reportData}
+        candidate={candidate}
+        assessment={assessment}
+        onBack={onBack}
+      />
+    );
+  }
+
   const extractedMatrix = extractBehavioralMatrix(result || reportData);
 
   const behavioralMatrix = extractedMatrix ?? propBehavioralMatrix ?? localBehavioralMatrix ?? null;
@@ -323,9 +337,8 @@ export default function StratavaxReport({
     );
   }
 
-  // ---------- FIXED: READ ONLY FROM report_data ----------
   const rawCategoryScores = reportData.categoryScores ?? reportData.category_scores ?? [];
-  
+
   const categoryScoresArray = Array.isArray(rawCategoryScores)
     ? rawCategoryScores
     : rawCategoryScores && typeof rawCategoryScores === 'object'
@@ -1002,7 +1015,7 @@ export default function StratavaxReport({
       )}
 
       <div style={styles.section}>
-        <h2 style={styles.sectionTitle} style={{ ...styles.sectionTitle, cursor: 'pointer' }} onClick={toggleGlossary}>
+        <h2 style={{ ...styles.sectionTitle, cursor: 'pointer' }} onClick={toggleGlossary}>
           {showGlossary ? '▼' : '▶'} How to Interpret This Report
         </h2>
         {showGlossary && (
