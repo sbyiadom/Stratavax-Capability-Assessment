@@ -76,6 +76,46 @@ const Icon = {
       <path d="M4 7h16M4 12h16M4 17h16" />
     </svg>
   ),
+  // Assessment category icons
+  AllAssessments: (props) => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+      strokeLinejoin="round" {...props}>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M9 12l2 2 4-4" />
+    </svg>
+  ),
+  Ready: (props) => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+      strokeLinejoin="round" {...props}>
+      <rect x="4" y="4" width="16" height="16" rx="3" />
+    </svg>
+  ),
+  InProgress: (props) => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+      strokeLinejoin="round" {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+    </svg>
+  ),
+  Completed: (props) => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+      strokeLinejoin="round" {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12l3 3 5-6" />
+    </svg>
+  ),
+  Blocked: (props) => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+      strokeLinejoin="round" {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M5 5l14 14" />
+    </svg>
+  ),
 };
 
 // ============================================================
@@ -87,6 +127,16 @@ const NAV_SECTIONS = [
     items: [
       { key: "dashboard", label: "Dashboard", href: "/candidate/dashboard", icon: "Grid",  exact: true  },
       { key: "results",   label: "Results",   href: "/candidate/results",   icon: "Chart", exact: false, disabled: true, disabledNote: "Coming soon" },
+    ],
+  },
+  {
+    label: "ASSESSMENTS",
+    items: [
+      { key: "all",         label: "All Assessments", href: "/candidate/dashboard?filter=all",         icon: "AllAssessments", exact: false, filterKey: "all" },
+      { key: "ready",       label: "Ready",           href: "/candidate/dashboard?filter=ready",       icon: "Ready",          exact: false, filterKey: "ready" },
+      { key: "in_progress", label: "In Progress",     href: "/candidate/dashboard?filter=in_progress", icon: "InProgress",     exact: false, filterKey: "in_progress" },
+      { key: "completed",   label: "Completed",       href: "/candidate/dashboard?filter=completed",   icon: "Completed",      exact: false, filterKey: "completed" },
+      { key: "blocked",     label: "Blocked",         href: "/candidate/dashboard?filter=blocked",     icon: "Blocked",        exact: false, filterKey: "blocked" },
     ],
   },
   {
@@ -118,7 +168,7 @@ function initials(name) {
 }
 
 // ============================================================
-// Public: MobileMenuButton — parent renders this in its top bar
+// Public: MobileMenuButton
 // ============================================================
 export function MobileMenuButton({ onClick, visible = true }) {
   if (!visible) return null;
@@ -156,6 +206,7 @@ export default function CandidateSidebar({
   activePath,
   onCloseMobile,
   showCloseButton = true,
+  filterCounts = null,
 }) {
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
@@ -180,7 +231,25 @@ export default function CandidateSidebar({
 
   // ---------- Effective path fallback ----------
   const path = activePath || (router ? router.pathname : "");
+  const queryFilter = router.query?.filter || null;
   const effectiveCollapsed = collapsed;
+
+  // Determine if a nav item is active. Filter links check both path and query.
+  function itemIsActive(item) {
+    if (item.filterKey) {
+      if (path !== "/candidate/dashboard") return false;
+      // "all" is active when there is no filter or filter=all
+      if (item.filterKey === "all") return !queryFilter || queryFilter === "all";
+      return queryFilter === item.filterKey;
+    }
+    return isActive(path, item);
+  }
+
+  const getCount = (key) => {
+    if (!filterCounts) return null;
+    const v = filterCounts[key];
+    return typeof v === "number" ? v : 0;
+  };
 
   return (
     <aside
@@ -244,8 +313,10 @@ export default function CandidateSidebar({
               <div style={styles.navSectionLabel}>{section.label}</div>
             )}
             {section.items.map((item) => {
-              const active = !item.disabled && isActive(path, item);
+              const active = !item.disabled && itemIsActive(item);
               const IconCmp = Icon[item.icon];
+              const count = item.filterKey ? getCount(item.filterKey) : null;
+
               const content = (
                 <>
                   <span
@@ -272,6 +343,17 @@ export default function CandidateSidebar({
                       }}
                     >
                       {item.label}
+                    </span>
+                  )}
+                  {!effectiveCollapsed && count !== null && (
+                    <span
+                      style={{
+                        ...styles.countBadge,
+                        background: active ? "rgba(255,215,0,0.15)" : "rgba(255,255,255,0.08)",
+                        color: active ? "#ffd700" : "rgba(255,255,255,0.7)",
+                      }}
+                    >
+                      {count}
                     </span>
                   )}
                   {!effectiveCollapsed && item.disabled && (
@@ -488,6 +570,16 @@ const styles = {
     whiteSpace: "nowrap",
     flex: 1,
     transition: "color 150ms ease",
+  },
+  countBadge: {
+    fontSize: 11,
+    fontWeight: 700,
+    padding: "2px 8px",
+    borderRadius: 50,
+    flexShrink: 0,
+    minWidth: 22,
+    textAlign: "center",
+    transition: "all 150ms ease",
   },
   soonTag: {
     fontSize: 9,
