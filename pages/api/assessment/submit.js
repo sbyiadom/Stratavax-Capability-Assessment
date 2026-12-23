@@ -1,5 +1,10 @@
 // pages/api/assessment/submit.js
-// Version: submit-per-question-mode-v18 (adds self-assessment branch)
+// Version: submit-per-question-mode-v19 (self-assessment reflection + assessment_results mirror)
+//
+// v19: Adds assessment_results upsert for self-assessments so the reflection
+//      surfaces in the existing supervisor reports list (via report_data.mode = 'self').
+//      handleSelfAssessmentSubmit now reads answers from req.body.answers payload
+//      (as sent by the runner) instead of pre-persisted responses.
 //
 // v18: Adds `mode === 'self'` branch. Self-assessment sessions are scored
 //      by comparing self-rating (Likert) vs. evidence (scenario MCQ),
@@ -13,7 +18,7 @@ import {
 } from "../../../utils/scoring";
 import { calculateCompetencyScores } from "../../../utils/competencyScoring";
 
-const SUBMIT_BUILD = "submit-per-question-mode-v18";
+const SUBMIT_BUILD = "submit-per-question-mode-v19";
 
 const PRACTICAL_ASSESSMENT_IDS = [
   'c2bc4994-1c4a-4094-a763-8d9d560b759e',
@@ -256,9 +261,9 @@ function buildSupervisorApproach(competency, pattern, selfAvg, evidenceScore) {
   };
 }
 
-async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessionId, res }) {
+async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessionId, res, answers }) {
   try {
-    // 1. Load all questions for this assessment (with competency + phase)
+    // 1. Load self-assessment questions
     const { data: questions, error: qErr } = await serviceClient
       .from('questions')
       .select('id, question_text, section, competency, phase, question_type, self_rating_scale, evidence_weight')
@@ -267,7 +272,7 @@ async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessio
       .eq('suitable_for_self_assessment', true);
     if (qErr) throw qErr;
 
-    // 2. Load answers for these questions (to know correct option id = score > 0)
+    // 2. Load answers for correct-option detection
     const qIds = (questions || []).map((q) => q.id);
     let answerRows = [];
     if (qIds.length) {
@@ -285,16 +290,11 @@ async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessio
       if (Number(a.score) > 0) correctByQuestion.set(a.question_id, a.id);
     }
 
-    // 3. Load the candidate's responses for this session
-    const { data: responses, error: rErr } = await serviceClient
-      .from('responses')
-      .select('question_id, answer_id, metadata')
-      .eq('session_id', sessionId);
-    if (rErr) throw rErr;
-
-    const responseByQuestion = new Map();
-    for (const r of (responses || [])) {
-      responseByQuestion.set(r.question_id, r);
+    // 3. Lookup answers by question id (from payload)
+    const answerByQuestion = new Map();
+    for (const a of (answers || [])) {
+      if (!a.questionId) continue;
+      answerByQuestion.set(Number(a.questionId), a);
     }
 
     // 4. Group by competency
@@ -303,18 +303,15 @@ async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessio
       if (!q.competency) continue;
       if (!byComp.has(q.competency)) byComp.set(q.competency, { selfRatings: [], evidence: [] });
       const bucket = byComp.get(q.competency);
-      const resp = responseByQuestion.get(q.id);
+      const resp = answerByQuestion.get(Number(q.id));
 
       if (q.phase === 'A_predict') {
-        // self-rating: answer_id points at one of the Likert options; its score is the rating
-        if (resp?.answer_id) {
-          const chosen = answerRows.find((a) => Number(a.id) === Number(resp.answer_id));
-          const rating = chosen ? Number(chosen.score) : null;
-          if (rating && rating >= 1 && rating <= 5) bucket.selfRatings.push(rating);
-        }
+        const rating = resp && resp.selfRating != null ? Number(resp.selfRating) : null;
+        if (rating && rating >= 1 && rating <= 5) bucket.selfRatings.push(rating);
       } else if (q.phase === 'B_evidence') {
         const correctId = correctByQuestion.get(q.id);
-        const isCorrect = resp?.answer_id != null && correctId != null && Number(resp.answer_id) === Number(correctId);
+        const chosen = resp && resp.rawAnswer != null ? Number(resp.rawAnswer) : null;
+        const isCorrect = chosen != null && correctId != null && Number(correctId) === chosen;
         const weight = Number(q.evidence_weight) || 1;
         bucket.evidence.push({ correct: isCorrect, weight });
       }
@@ -359,7 +356,7 @@ async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessio
 
     const overallAlignment = gapCount > 0 ? Number((1 - totalGap / gapCount).toFixed(3)) : 0;
 
-    // 6. Write self_assessment_results (per competency)
+    // 6. Write self_assessment_results
     if (competencyResults.length) {
       await serviceClient
         .from('self_assessment_results')
@@ -408,7 +405,7 @@ async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessio
       }, { onConflict: 'session_id' });
     if (guideErr) console.error('[Submit][self] guidance upsert error:', guideErr);
 
-    // 8. Mark session completed
+    // 8. Compute timing
     const completedAt = new Date().toISOString();
     const startedAt = session.started_at || session.created_at;
     let totalSeconds = startedAt
@@ -417,6 +414,83 @@ async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessio
     if (totalSeconds > MAX_REASONABLE_SECONDS) totalSeconds = MAX_REASONABLE_SECONDS;
     if (totalSeconds < 0) totalSeconds = 0;
 
+    // 9. Write into assessment_results so the reflection surfaces in the
+    //    existing supervisor reports list (via report_data.mode = 'self').
+    //    All NOT NULL columns satisfied: total_score, max_score,
+    //    category_scores, interpretations, assessment_version, scoring_version.
+    try {
+      const categoryScores = competencyResults.map((r) => ({
+        category: r.competency,
+        name: r.competency,
+        percentage: Math.round(((r.self_rating_avg || 0) / 5) * 100),
+        self_rating_avg: r.self_rating_avg,
+        evidence_score: r.evidence_score,
+        pattern: r.pattern,
+        score: Math.round(((r.self_rating_avg || 0) / 5) * 100),
+        maxScore: 100,
+      }));
+
+      const reportDataPayload = {
+        mode: 'self',
+        overallAlignment,
+        summary,
+        competencyResults,
+        supervisorApproach,
+        categoryScores,
+        category_scores: categoryScores,
+        totalQuestions: (questions || []).length,
+        completed_at: completedAt,
+        proctoring: {
+          summary: {
+            duration: totalSeconds,
+            totalViolations: 0,
+            tabSwitches: 0,
+            answerChanges: 0,
+            copyPasteAttempts: 0,
+            rightClickAttempts: 0,
+            externalUrlsVisited: 0,
+            riskLevel: 'Low Risk',
+            riskScore: 0,
+          },
+        },
+      };
+
+      const alignmentPct = Math.round(overallAlignment * 100);
+
+      const { error: arErr } = await serviceClient
+        .from('assessment_results')
+        .upsert({
+          session_id: sessionId,
+          user_id: user.id,
+          assessment_id: session.assessment_id,
+          assessment_type_id: session.assessment_type_id,
+          total_score: alignmentPct,
+          max_score: 100,
+          percentage_score: alignmentPct,
+          category_scores: categoryScores,
+          interpretations: [],
+          recommendation: 'Self-Reflection',
+          risk_level: 'low',
+          risk_score: 0,
+          is_valid: true,
+          is_auto_submitted: false,
+          total_questions: (questions || []).length,
+          completed_at: completedAt,
+          started_at: startedAt,
+          total_seconds: totalSeconds,
+          report_data: reportDataPayload,
+          assessment_version: 1,
+          scoring_version: 1,
+        }, { onConflict: 'session_id' });
+
+      if (arErr) {
+        console.error('[Submit][self] assessment_results upsert error:', arErr);
+      }
+    } catch (arThrow) {
+      console.error('[Submit][self] assessment_results upsert threw:', arThrow);
+    }
+
+    // 10. Mark session completed
     await serviceClient
       .from('assessment_sessions')
       .update({
@@ -425,7 +499,7 @@ async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessio
         completed_at: completedAt,
         time_spent_seconds: totalSeconds,
         total_time_spent: totalSeconds,
-        answered_questions: (responses || []).length,
+        answered_questions: (answers || []).length,
         total_questions: (questions || []).length,
       })
       .eq('id', sessionId);
@@ -508,7 +582,7 @@ export default async function handler(req, res) {
     console.log(`[Submit] Session found: ${session.id}, assessment_id: ${session.assessment_id}`);
 
     // ============================================================
-    // SELF-ASSESSMENT BRANCH — added in v18, supervised flow untouched.
+    // SELF-ASSESSMENT BRANCH — supervised flow untouched.
     // ============================================================
     if (session.mode === 'self') {
       if (!session.assessment_id) {
@@ -524,6 +598,7 @@ export default async function handler(req, res) {
         session,
         sessionId,
         res,
+        answers: req.body.answers || [],
       });
     }
 
