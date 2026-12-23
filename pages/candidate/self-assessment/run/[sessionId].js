@@ -16,9 +16,15 @@ export default function SelfAssessmentRunPage() {
 
     async function load() {
       try {
+        setLoading(true);
+        setError(null);
+
         const { data: { session: authSession } } = await supabase.auth.getSession();
         const token = authSession?.access_token;
-        if (!token) { router.push('/login'); return; }
+        if (!token) {
+          router.push('/login');
+          return;
+        }
 
         const resp = await fetch(`/api/candidate/self-assessment/session/${sessionId}`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -41,9 +47,12 @@ export default function SelfAssessmentRunPage() {
         }
 
         if (data.session.status === 'completed') {
-          router.replace(`/candidate/self-assessment/report/${sessionId}`);
+          // Session is already finished — no reflection page exists any more;
+          // the reflection report renders inside the supervisor reports flow.
+          router.replace(`/candidate/dashboard`);
           return;
         }
+
         setSession(data.session);
       } catch (e) {
         setError(e.message);
@@ -51,6 +60,7 @@ export default function SelfAssessmentRunPage() {
         setLoading(false);
       }
     }
+
     load();
   }, [router.isReady, sessionId, router]);
 
@@ -63,7 +73,7 @@ export default function SelfAssessmentRunPage() {
       sessionId={session.id}
       assessmentId={session.assessment_id}
       assessmentTypeId={session.assessment_type_id}
-      onSubmitted={() => router.replace(`/candidate/self-assessment/report/${session.id}`)}
+      onSubmitted={() => router.replace(`/candidate/dashboard`)}
     />
   );
 }
