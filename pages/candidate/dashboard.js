@@ -31,43 +31,31 @@ const ASSESSMENT_COLORS = {
   practical_quality:        { gradient: "linear-gradient(135deg, #1b5e20 0%, #004d40 100%)", border: "#1b5e20", light: "rgba(27, 94, 32, 0.08)",    glow: "rgba(27, 94, 32, 0.25)" },
 };
 
-function getAssessmentColor(typeCode) {
-  return ASSESSMENT_COLORS[typeCode] || ASSESSMENT_COLORS.general;
-}
+function getAssessmentColor(typeCode) { return ASSESSMENT_COLORS[typeCode] || ASSESSMENT_COLORS.general; }
 
 function getExpirationStatus(expiresAt) {
   if (!expiresAt) return { status: "no_expiry", label: "", color: "", days: null };
   const now = new Date();
   const expiry = new Date(expiresAt);
-  const diffTime = expiry - now;
-  const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
-  if (diffDays < 0)      return { status: "expired", label: "EXPIRED",                  color: "#dc2626", days: diffDays };
-  if (diffDays === 0)    return { status: "today",   label: "Expires Today",            color: "#f59e0b", days: 0 };
-  if (diffDays <= 7)     return { status: "soon",    label: `${diffDays} days remaining`, color: "#f59e0b", days: diffDays };
-  return                        { status: "ok",      label: `${diffDays} days remaining`, color: "#16a34a", days: diffDays };
+  const diffDays = Math.ceil((expiry - now) / (1000 * 60 * 60 * 24));
+  if (diffDays < 0)   return { status: "expired", label: "EXPIRED", color: "#dc2626", days: diffDays };
+  if (diffDays === 0) return { status: "today", label: "Expires Today", color: "#f59e0b", days: 0 };
+  if (diffDays <= 7)  return { status: "soon", label: `${diffDays} days remaining`, color: "#f59e0b", days: diffDays };
+  return { status: "ok", label: `${diffDays} days remaining`, color: "#16a34a", days: diffDays };
 }
 
-function isNationalServiceAssessment(assessment) {
-  return assessment?.isNationalService || assessment?.typeCode === "national_service";
+function isNationalServiceAssessment(a) { return a?.isNationalService || a?.typeCode === "national_service"; }
+function isPracticalAssessment(a) { return a?.typeCode && a.typeCode.startsWith("practical_"); }
+function getDisplayQuestionCount(a) {
+  if (isNationalServiceAssessment(a)) return a.questionCount || 80;
+  if (isPracticalAssessment(a))       return a.questionCount || 40;
+  return a.questionCount || 100;
 }
-
-function isPracticalAssessment(assessment) {
-  return assessment?.typeCode && assessment.typeCode.startsWith("practical_");
+function getDisplayTimeLimitMinutes(a) {
+  if (isNationalServiceAssessment(a)) return a.timeLimitMinutes || 90;
+  if (isPracticalAssessment(a))       return a.timeLimitMinutes || 90;
+  return a.timeLimitMinutes || 120;
 }
-
-function getDisplayQuestionCount(assessment) {
-  if (isNationalServiceAssessment(assessment)) return assessment.questionCount || 80;
-  if (isPracticalAssessment(assessment))       return assessment.questionCount || 40;
-  return assessment.questionCount || 100;
-}
-
-function getDisplayTimeLimitMinutes(assessment) {
-  if (isNationalServiceAssessment(assessment)) return assessment.timeLimitMinutes || 90;
-  if (isPracticalAssessment(assessment))       return assessment.timeLimitMinutes || 90;
-  return assessment.timeLimitMinutes || 120;
-}
-
 function getShortName(title, isNationalService) {
   if (isNationalService) return "National Service";
   if (!title) return "Assessment";
@@ -80,7 +68,6 @@ function getShortName(title, isNationalService) {
   }
   return short || original;
 }
-
 function getStatusInfo(status) {
   switch (status) {
     case "unblocked":   return { bg: "rgba(34, 197, 94, 0.12)",  color: "#16a34a", label: "Ready to Start", dot: "#16a34a" };
@@ -89,12 +76,10 @@ function getStatusInfo(status) {
     default:            return { bg: "rgba(148, 163, 184, 0.12)", color: "#64748b", label: "Blocked",        dot: "#64748b" };
   }
 }
-
 function formatDate(value) {
   if (!value) return "N/A";
-  try {
-    return new Date(value).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
-  } catch { return value; }
+  try { return new Date(value).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" }); }
+  catch { return value; }
 }
 
 const FILTERS = [
@@ -104,17 +89,22 @@ const FILTERS = [
   { key: "completed",   label: "Completed",   statuses: ["completed"],                           color: "#2563eb" },
   { key: "blocked",     label: "Blocked",     statuses: ["blocked", "locked", null, undefined], color: "#64748b" },
 ];
+const FILTER_KEYS = FILTERS.map((f) => f.key);
 
-function matchesFilter(assessment, filterKey) {
-  if (filterKey === "all") return true;
-  const filter = FILTERS.find((f) => f.key === filterKey);
-  if (!filter || !filter.statuses) return true;
-  return filter.statuses.includes(assessment.status);
+function matchesFilter(a, key) {
+  if (key === "all") return true;
+  const f = FILTERS.find((x) => x.key === key);
+  if (!f || !f.statuses) return true;
+  return f.statuses.includes(a.status);
 }
 
-// ============================================================
-// COMPONENT
-// ============================================================
+// Normalize the ?filter= query value into a safe filter key.
+function resolveFilterFromQuery(queryValue) {
+  if (Array.isArray(queryValue)) queryValue = queryValue[0];
+  if (typeof queryValue === "string" && FILTER_KEYS.includes(queryValue)) return queryValue;
+  return "all";
+}
+
 export default function CandidateDashboard() {
   const router = useRouter();
   const { session, loading: authLoading } = useRequireAuth();
@@ -127,10 +117,24 @@ export default function CandidateDashboard() {
   const [stats, setStats] = useState({ total: 0, completed: 0, ready: 0, inProgress: 0, blocked: 0 });
   const [currentYear] = useState(new Date().getFullYear());
 
-  const [activeFilter, setActiveFilter] = useState("all");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [viewport, setViewport] = useState({ isMobile: false, isTablet: false });
+
+  // activeFilter is derived from the URL — single source of truth.
+  const activeFilter = useMemo(
+    () => resolveFilterFromQuery(router.query.filter),
+    [router.query.filter]
+  );
+
+  // setFilter updates the URL; the useMemo above recalculates activeFilter.
+  const setFilter = useCallback((key) => {
+    if (!FILTER_KEYS.includes(key)) return;
+    const next = key === "all"
+      ? { pathname: router.pathname }
+      : { pathname: router.pathname, query: { ...router.query, filter: key } };
+    router.replace(next, undefined, { shallow: true, scroll: false });
+  }, [router]);
 
   useEffect(() => {
     function update() {
@@ -147,15 +151,6 @@ export default function CandidateDashboard() {
     if (!session?.user) return;
     fetchDashboardData();
   }, [session]);
-
-  // Sync activeFilter with ?filter= query param from sidebar links
-  useEffect(() => {
-    if (!router.isReady) return;
-    const qf = router.query.filter;
-    if (typeof qf === "string" && ["all", "ready", "in_progress", "completed", "blocked"].includes(qf)) {
-      setActiveFilter(qf);
-    }
-  }, [router.isReady, router.query.filter]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -175,8 +170,7 @@ export default function CandidateDashboard() {
 
   async function fetchDashboardData() {
     try {
-      setLoading(true);
-      setError(null);
+      setLoading(true); setError(null);
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData?.session?.access_token;
       if (!token) { setError("Not authenticated"); setLoading(false); return; }
@@ -199,16 +193,22 @@ export default function CandidateDashboard() {
     }
   }
 
-  function handleStartAssessment(assessmentId) { router.push(`/assessment/${assessmentId}`); }
+  function handleStartAssessment(id) { router.push(`/assessment/${id}`); }
   async function handleSignOut() { await supabase.auth.signOut(); router.push("/login"); }
 
-  const handleOpenDetail = useCallback((assessment) => { setSelectedAssessment(assessment); setDrawerOpen(true); }, []);
+  const handleOpenDetail = useCallback((a) => { setSelectedAssessment(a); setDrawerOpen(true); }, []);
   const handleCloseDrawer = useCallback(() => { setDrawerOpen(false); }, []);
 
-  const filteredAssessments = useMemo(() => assessments.filter((a) => matchesFilter(a, activeFilter)), [assessments, activeFilter]);
+  const filteredAssessments = useMemo(
+    () => assessments.filter((a) => matchesFilter(a, activeFilter)),
+    [assessments, activeFilter]
+  );
   const filterCounts = useMemo(() => {
     const counts = { all: assessments.length };
-    for (const f of FILTERS) { if (f.key === "all") continue; counts[f.key] = assessments.filter((a) => matchesFilter(a, f.key)).length; }
+    for (const f of FILTERS) {
+      if (f.key === "all") continue;
+      counts[f.key] = assessments.filter((a) => matchesFilter(a, f.key)).length;
+    }
     return counts;
   }, [assessments]);
 
@@ -338,7 +338,6 @@ export default function CandidateDashboard() {
             </div>
           )}
 
-          {/* Self-Assessments */}
           <SelfAssessmentSection />
 
           <section style={styles.section}>
@@ -355,7 +354,18 @@ export default function CandidateDashboard() {
                 const isActive = activeFilter === filter.key;
                 const count = filterCounts[filter.key] ?? 0;
                 return (
-                  <button key={filter.key} type="button" onClick={() => setActiveFilter(filter.key)} style={{ ...styles.filterChip, background: isActive ? filter.color + "18" : "#ffffff", borderColor: isActive ? filter.color : "rgba(226, 232, 240, 1)", color: isActive ? filter.color : "#1e293b", fontWeight: isActive ? 700 : 600 }}>
+                  <button
+                    key={filter.key}
+                    type="button"
+                    onClick={() => setFilter(filter.key)}
+                    style={{
+                      ...styles.filterChip,
+                      background: isActive ? filter.color + "18" : "#ffffff",
+                      borderColor: isActive ? filter.color : "rgba(226, 232, 240, 1)",
+                      color: isActive ? filter.color : "#1e293b",
+                      fontWeight: isActive ? 700 : 600,
+                    }}
+                  >
                     <span style={{ ...styles.filterChipDot, background: filter.color, opacity: isActive ? 1 : 0.8 }} />
                     <span>{filter.label}</span>
                     <span style={{ ...styles.filterChipCount, background: isActive ? filter.color : "rgba(241, 245, 249, 1)", color: isActive ? "white" : "#475569" }}>{count}</span>
@@ -375,7 +385,7 @@ export default function CandidateDashboard() {
                 <div style={styles.emptyIcon}>◇</div>
                 <p style={styles.emptyTitle}>No assessments in this category</p>
                 <p style={styles.emptySub}>Try a different filter or click "All" to see everything.</p>
-                <button onClick={() => setActiveFilter("all")} style={styles.emptyResetBtn}>Show all</button>
+                <button onClick={() => setFilter("all")} style={styles.emptyResetBtn}>Show all</button>
               </div>
             ) : (
               <>
@@ -404,7 +414,18 @@ export default function CandidateDashboard() {
                           const statusInfo = getStatusInfo(assessment.status);
 
                           return (
-                            <tr key={assessment.id} onClick={() => !isExpired && handleOpenDetail(assessment)} tabIndex={isExpired ? -1 : 0} style={{ ...styles.tr, background: isSelected ? colors.light : "transparent", opacity: isExpired ? 0.55 : 1, cursor: isExpired ? "not-allowed" : "pointer", borderLeft: isSelected ? `3px solid ${colors.border}` : "3px solid transparent" }}>
+                            <tr
+                              key={assessment.id}
+                              onClick={() => !isExpired && handleOpenDetail(assessment)}
+                              tabIndex={isExpired ? -1 : 0}
+                              style={{
+                                ...styles.tr,
+                                background: isSelected ? colors.light : "transparent",
+                                opacity: isExpired ? 0.55 : 1,
+                                cursor: isExpired ? "not-allowed" : "pointer",
+                                borderLeft: isSelected ? `3px solid ${colors.border}` : "3px solid transparent",
+                              }}
+                            >
                               <td style={styles.td}>
                                 <div style={styles.tdName}>
                                   <span style={{ ...styles.tdColorDot, background: colors.gradient }} />
@@ -415,7 +436,11 @@ export default function CandidateDashboard() {
                                 </div>
                               </td>
                               <td style={styles.td}><span style={styles.tdType}>{assessment.typeName || "—"}</span></td>
-                              <td style={styles.td}><span style={{ ...styles.statusPill, background: statusInfo.bg, color: statusInfo.color }}><span style={{ ...styles.statusDot, background: statusInfo.dot }} />{statusInfo.label}</span></td>
+                              <td style={styles.td}>
+                                <span style={{ ...styles.statusPill, background: statusInfo.bg, color: statusInfo.color }}>
+                                  <span style={{ ...styles.statusDot, background: statusInfo.dot }} />{statusInfo.label}
+                                </span>
+                              </td>
                               <td style={styles.td}><span style={styles.tdMuted}>{getDisplayQuestionCount(assessment)}</span></td>
                               <td style={styles.td}><span style={styles.tdMuted}>{getDisplayTimeLimitMinutes(assessment)} min</span></td>
                               <td style={styles.td}>
@@ -427,8 +452,17 @@ export default function CandidateDashboard() {
                               </td>
                               <td style={{ ...styles.td, textAlign: "right" }}>
                                 {assessment.status === "unblocked" || assessment.status === "in_progress" ? (
-                                  <button onClick={(e) => { e.stopPropagation(); handleStartAssessment(assessment.id); }} style={{ ...styles.rowAction, background: colors.gradient }}>{assessment.status === "in_progress" ? "Continue" : "Start"}</button>
-                                ) : assessment.status === "completed" ? (<span style={styles.tdCompleted}>Done</span>) : (<span style={styles.tdMuted}>Locked</span>)}
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); handleStartAssessment(assessment.id); }}
+                                    style={{ ...styles.rowAction, background: colors.gradient }}
+                                  >
+                                    {assessment.status === "in_progress" ? "Continue" : "Start"}
+                                  </button>
+                                ) : assessment.status === "completed" ? (
+                                  <span style={styles.tdCompleted}>Done</span>
+                                ) : (
+                                  <span style={styles.tdMuted}>Locked</span>
+                                )}
                               </td>
                             </tr>
                           );
@@ -450,13 +484,25 @@ export default function CandidateDashboard() {
                       const statusInfo = getStatusInfo(assessment.status);
 
                       return (
-                        <div key={assessment.id} onClick={() => !isExpired && handleOpenDetail(assessment)} tabIndex={isExpired ? -1 : 0} style={{ ...styles.mobileCard, borderLeft: `4px solid ${colors.border}`, opacity: isExpired ? 0.55 : 1, background: isSelected ? colors.light : "white" }}>
+                        <div
+                          key={assessment.id}
+                          onClick={() => !isExpired && handleOpenDetail(assessment)}
+                          tabIndex={isExpired ? -1 : 0}
+                          style={{
+                            ...styles.mobileCard,
+                            borderLeft: `4px solid ${colors.border}`,
+                            opacity: isExpired ? 0.55 : 1,
+                            background: isSelected ? colors.light : "white",
+                          }}
+                        >
                           <div style={styles.mobileCardHeader}>
                             <span style={{ ...styles.mobileCardName, color: isSelected ? colors.border : "#0a1929" }}>{displayName}</span>
                             {ns && <span style={styles.tdNsTag}>NS</span>}
                           </div>
                           <div style={styles.mobileCardMeta}>
-                            <span style={{ ...styles.statusPill, background: statusInfo.bg, color: statusInfo.color }}><span style={{ ...styles.statusDot, background: statusInfo.dot }} />{statusInfo.label}</span>
+                            <span style={{ ...styles.statusPill, background: statusInfo.bg, color: statusInfo.color }}>
+                              <span style={{ ...styles.statusDot, background: statusInfo.dot }} />{statusInfo.label}
+                            </span>
                           </div>
                           <div style={styles.mobileCardStats}>
                             <span>{getDisplayQuestionCount(assessment)} Q</span>
@@ -464,7 +510,12 @@ export default function CandidateDashboard() {
                             <span>{getDisplayTimeLimitMinutes(assessment)} min</span>
                           </div>
                           {(assessment.status === "unblocked" || assessment.status === "in_progress") && (
-                            <button onClick={(e) => { e.stopPropagation(); handleStartAssessment(assessment.id); }} style={{ ...styles.mobileAction, background: colors.gradient }}>{assessment.status === "in_progress" ? "Continue" : "Start"}</button>
+                            <button
+                              onClick={(e) => { e.stopPropagation(); handleStartAssessment(assessment.id); }}
+                              style={{ ...styles.mobileAction, background: colors.gradient }}
+                            >
+                              {assessment.status === "in_progress" ? "Continue" : "Start"}
+                            </button>
                           )}
                         </div>
                       );
