@@ -10,6 +10,145 @@ const Icons = {
   Menu: () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>),
 };
 
+// ============================================================
+// SUPERVISOR SIDEBAR — built into AppLayout so no new file needed
+// ============================================================
+const SUPERVISOR_COLORS = {
+  accent: '#2563EB',
+  sidebarBg: '#0F2747',
+  sidebarHover: '#1a3a6b',
+};
+
+const SUPERVISOR_MENU_GROUPS = [
+  {
+    id: 'main',
+    label: 'Main',
+    items: [
+      { id: 'dashboard', label: 'Dashboard', href: '/supervisor', icon: (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>) },
+    ],
+  },
+  {
+    id: 'my-candidates',
+    label: 'My Candidates',
+    items: [
+      { id: 'manage-candidate', label: 'View Candidates', href: '/supervisor/manage-candidate', icon: (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>) },
+      { id: 'add-candidate', label: 'Add Candidate', href: '/supervisor/add-candidate', icon: (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="8" r="4"/><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="16" y1="11" x2="22" y2="11"/></svg>) },
+      { id: 'assign-assessment', label: 'Assign Assessment', href: '/supervisor/assign-assessment', icon: (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>) },
+      { id: 'batch-manage', label: 'Batch Manage', href: '/supervisor/batch-manage', icon: (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>) },
+      { id: 'reset-password', label: 'Reset Password', href: '/supervisor/reset-password', icon: (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>) },
+    ],
+  },
+  {
+    id: 'reports',
+    label: 'Reports',
+    items: [
+      { id: 'reports-ns', label: 'National Service Reports', href: '/supervisor/reports?tab=national', icon: (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>) },
+      { id: 'reports-other', label: 'Other Reports', href: '/supervisor/reports?tab=other', icon: (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>) },
+      { id: 'export-dashboard', label: 'Export Dashboard', href: '/supervisor/export-dashboard', icon: (<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>) },
+    ],
+  },
+];
+
+function flattenSupervisorItems() {
+  const flat = [];
+  for (const group of SUPERVISOR_MENU_GROUPS) {
+    for (const item of group.items) flat.push(item);
+  }
+  return flat;
+}
+const FLAT_SUPERVISOR_ITEMS = flattenSupervisorItems();
+
+function normalizeSupervisorPath(href) {
+  if (!href) return '';
+  const qIdx = href.indexOf('?');
+  return qIdx === -1 ? href : href.slice(0, qIdx);
+}
+
+function getActiveSupervisorId(pathname) {
+  if (!pathname) return null;
+  const exact = FLAT_SUPERVISOR_ITEMS.find((m) => normalizeSupervisorPath(m.href) === pathname);
+  if (exact) return exact.id;
+  let best = null;
+  let bestLen = 0;
+  for (const m of FLAT_SUPERVISOR_ITEMS) {
+    const p = normalizeSupervisorPath(m.href);
+    if (p === '/supervisor') continue;
+    if (pathname === p || pathname.startsWith(p + '/')) {
+      if (p.length > bestLen) { best = m; bestLen = p.length; }
+    }
+  }
+  return best ? best.id : null;
+}
+
+function SupervisorSidebar({ isOpen, toggleSidebar, handleLogout, userRole }) {
+  const router = useRouter();
+  if (userRole !== 'supervisor') return null;
+  const activeId = getActiveSupervisorId(router.pathname);
+
+  const handleNavigation = (href) => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768 && toggleSidebar) toggleSidebar();
+    router.push(href);
+  };
+
+  return (
+    <div style={{ ...stylesSupervisorSidebar.sidebar, transform: isOpen ? 'translateX(0)' : 'translateX(-100%)' }}>
+      <div style={stylesSupervisorSidebar.logoArea}>
+        <div style={stylesSupervisorSidebar.logoIcon}>S</div>
+        <span style={stylesSupervisorSidebar.logoText}>Stratavax</span>
+      </div>
+
+      <nav style={stylesSupervisorSidebar.nav}>
+        {SUPERVISOR_MENU_GROUPS.map((group) => (
+          <div key={group.id} style={stylesSupervisorSidebar.group}>
+            <div style={stylesSupervisorSidebar.groupLabel}>{group.label}</div>
+            {group.items.map((item) => {
+              const isActive = activeId === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => handleNavigation(item.href)}
+                  style={{
+                    ...stylesSupervisorSidebar.navItem,
+                    backgroundColor: isActive ? SUPERVISOR_COLORS.sidebarHover : 'transparent',
+                    borderLeft: isActive ? `3px solid ${SUPERVISOR_COLORS.accent}` : '3px solid transparent',
+                  }}
+                >
+                  <span style={stylesSupervisorSidebar.navIcon}>{item.icon}</span>
+                  <span style={stylesSupervisorSidebar.navLabel}>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      <div style={stylesSupervisorSidebar.bottomNav}>
+        <button onClick={handleLogout} style={stylesSupervisorSidebar.navItem}>
+          <span style={stylesSupervisorSidebar.navIcon}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></span>
+          <span style={stylesSupervisorSidebar.navLabel}>Logout</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const stylesSupervisorSidebar = {
+  sidebar: { position: 'fixed', top: 0, left: 0, width: '260px', height: '100vh', background: SUPERVISOR_COLORS.sidebarBg, color: 'white', zIndex: 1000, transition: 'transform 0.3s ease', display: 'flex', flexDirection: 'column', overflowY: 'auto' },
+  logoArea: { padding: '20px 20px 10px 20px', display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.1)' },
+  logoIcon: { width: '36px', height: '36px', background: SUPERVISOR_COLORS.accent, borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px', fontWeight: 700 },
+  logoText: { fontSize: '18px', fontWeight: 700, letterSpacing: '-0.5px' },
+  nav: { flex: 1, padding: '12px 12px 20px', display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto' },
+  group: { display: 'flex', flexDirection: 'column', gap: '2px' },
+  groupLabel: { fontSize: '10px', fontWeight: 700, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '0.1em', padding: '8px 16px 4px' },
+  navItem: { display: 'flex', alignItems: 'center', gap: '12px', padding: '9px 16px', borderRadius: '8px', border: 'none', background: 'transparent', color: 'rgba(255,255,255,0.75)', cursor: 'pointer', fontSize: '13.5px', fontWeight: 500, width: '100%', transition: 'all 0.15s', fontFamily: 'inherit', textAlign: 'left' },
+  navIcon: { display: 'flex', alignItems: 'center', justifyContent: 'center', width: '18px', flexShrink: 0, opacity: 0.9 },
+  navLabel: { flex: 1, textAlign: 'left' },
+  bottomNav: { padding: '12px', borderTop: '1px solid rgba(255,255,255,0.1)' },
+};
+
+// ============================================================
+// ROLE HELPERS
+// ============================================================
 function getStoredRole() {
   if (typeof window === "undefined") return null;
   try {
@@ -51,8 +190,8 @@ export default function AppLayout({ children, background, showNavigation = true 
         const { data } = await supabase.auth.getSession();
         const sessionUser = data?.session?.user;
         const sessionRole = sessionUser?.user_metadata?.role || storedRole || null;
-        if (mounted) { 
-          setUserRole(sessionRole); 
+        if (mounted) {
+          setUserRole(sessionRole);
           setLoading(false);
           if (sessionUser) {
             setUserName(sessionUser.user_metadata?.full_name || "User");
@@ -116,13 +255,13 @@ export default function AppLayout({ children, background, showNavigation = true 
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9' }}>
-      
+
       {/* Mobile Backdrop */}
       {isMobile && sidebarOpen && (
         <div onClick={closeSidebar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
-      {/* Sidebar Wrapper (This handles the mobile slide) */}
+      {/* Sidebar Wrapper */}
       {showSidebar && (
         <div style={{
           position: isMobile ? 'fixed' : 'relative',
@@ -136,13 +275,14 @@ export default function AppLayout({ children, background, showNavigation = true 
           transition: 'transform 220ms cubic-bezier(0.4, 0, 0.2, 1)'
         }}>
           {userRole === "admin" && <AdminSidebar isOpen={sidebarOpen} toggleSidebar={closeSidebar} handleLogout={handleLogout} userRole={userRole} />}
+          {userRole === "supervisor" && <SupervisorSidebar isOpen={sidebarOpen} toggleSidebar={closeSidebar} handleLogout={handleLogout} userRole={userRole} />}
           {userRole === "candidate" && (
-            <CandidateSidebar 
-              userName={userName} 
-              userEmail={userEmail} 
-              onSignOut={handleLogout} 
-              activePath={router.pathname} 
-              onCloseMobile={closeSidebar} 
+            <CandidateSidebar
+              userName={userName}
+              userEmail={userEmail}
+              onSignOut={handleLogout}
+              activePath={router.pathname}
+              onCloseMobile={closeSidebar}
             />
           )}
         </div>
@@ -150,7 +290,6 @@ export default function AppLayout({ children, background, showNavigation = true 
 
       {/* Main Content Area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflowX: 'hidden' }}>
-        {/* We only show this header for Candidate, Admin has its own header inside components */}
         {userRole === "candidate" && (
           <header style={styles.navBar}>
             <div style={styles.navContainer}>
