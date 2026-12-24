@@ -385,8 +385,12 @@ export default function CandidateDashboard() {
             onRequestUnlock={() => {
               if (typeof document !== "undefined") {
                 const el = document.getElementById("supervisor-contact-card");
-                if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+                if (el) {
+                  el.scrollIntoView({ behavior: "smooth", block: "center" });
+                  return;
+                }
               }
+              router.push("/support");
             }}
           />
 
