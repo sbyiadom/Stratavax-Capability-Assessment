@@ -7,6 +7,9 @@
 //   result_id → /supervisor/reports/<result_id>
 //   user_id   → /supervisor/candidates/<user_id>
 //   otherwise → just marks read
+//
+// Bell button uses the LIGHT variant to match the light supervisor
+// header in AppLayout.js.
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/router";
@@ -197,9 +200,9 @@ const styles = {
   bellBtn: {
     position: "relative",
     width: 38, height: 38, borderRadius: 10,
-    background: "rgba(255,255,255,0.08)",
-    border: "1px solid rgba(255,255,255,0.14)",
-    color: "white",
+    background: "rgba(10,25,41,0.04)",
+    border: "1px solid rgba(10,25,41,0.06)",
+    color: "#0a1929",
     display: "inline-flex", alignItems: "center", justifyContent: "center",
     cursor: "pointer", padding: 0,
   },
