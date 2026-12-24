@@ -1,12 +1,12 @@
 // pages/admin/support-inbox.js
-// Admin inbox for support_requests.
-// - filters (Open / Resolved / All) + counts
-// - list on the left, selected request detail on the right
-// - "Reply by email" opens mailto to the requestor
-// - "Mark resolved" / "Reopen" hits PATCH /api/support/request
+// Admin support inbox.
+// - tickets assigned_to_role='admin' (supervisor-scoped tickets excluded)
+// - Open / Resolved / All + counts
+// - select → read → "Reply by email" or "Mark resolved" (with a resolution note)
 //
-// Auth: uses the existing AppLayout + supabase session; the API enforces
-// that only admin/supervisor roles can read.
+// The API scopes GET by the authenticated role automatically, so the same
+// component also works if you later mount it at /supervisor/support-inbox
+// for supervisor-assigned tickets.
 
 import { useEffect, useState, useCallback } from "react";
 import Head from "next/head";
@@ -44,11 +44,12 @@ export default function SupportInboxPage() {
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [resolutionNote, setResolutionNote] = useState("");
+  const [updating, setUpdating] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setLoading(true);
-      setError(null);
+      setLoading(true); setError(null);
       const token = await authToken();
       if (!token) { setError("Not authenticated"); setLoading(false); return; }
       const resp = await fetch(`/api/support/request?status=${filter}`, {
@@ -66,22 +67,30 @@ export default function SupportInboxPage() {
   }, [filter]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { setResolutionNote(""); }, [selectedId]);
 
   const selected = requests.find((r) => r.id === selectedId) || null;
 
   async function updateStatus(id, status) {
-    const token = await authToken();
-    if (!token) return;
-    const resp = await fetch("/api/support/request", {
-      method: "PATCH",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
-    const data = await resp.json();
-    if (resp.ok && data.success) {
-      await load();
-    } else {
-      alert(data.error || "Update failed");
+    if (updating) return;
+    setUpdating(true);
+    try {
+      const token = await authToken();
+      if (!token) return;
+      const resp = await fetch("/api/support/request", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status, resolutionNote }),
+      });
+      const data = await resp.json();
+      if (resp.ok && data.success) {
+        setResolutionNote("");
+        await load();
+      } else {
+        alert(data.error || "Update failed");
+      }
+    } finally {
+      setUpdating(false);
     }
   }
 
@@ -92,7 +101,7 @@ export default function SupportInboxPage() {
         <header style={styles.pageHead}>
           <div>
             <h1 style={styles.title}>Support Inbox</h1>
-            <p style={styles.subtitle}>Every request submitted via the candidate / supervisor / support page.</p>
+            <p style={styles.subtitle}>Requests routed to the admin team.</p>
           </div>
           <div style={styles.counts}>
             <span style={{ ...styles.countPill, background: "rgba(245,158,11,0.12)", color: "#b45309" }}>Open {counts.open}</span>
@@ -158,7 +167,7 @@ export default function SupportInboxPage() {
                     <div style={styles.listMeta}>
                       <span>{r.user_name || "Unknown"}</span>
                       <span style={styles.dot}>·</span>
-                      <span>{r.user_role || "candidate"}</span>
+                      <span>{r.category || "general"}</span>
                       <span style={styles.dot}>·</span>
                       <span>{timeAgo(r.created_at)}</span>
                     </div>
@@ -190,6 +199,13 @@ export default function SupportInboxPage() {
 
                 <div style={styles.detailBody}>{selected.message}</div>
 
+                {selected.status === "resolved" && selected.resolution_note && (
+                  <div style={styles.resolvedBox}>
+                    <div style={styles.resolvedLabel}>RESOLUTION NOTE</div>
+                    <div>{selected.resolution_note}</div>
+                  </div>
+                )}
+
                 <div style={styles.detailFooter}>
                   {selected.user_email && (
                     <a
@@ -200,16 +216,27 @@ export default function SupportInboxPage() {
                     </a>
                   )}
                   {selected.status !== "resolved" ? (
-                    <button
-                      type="button"
-                      onClick={() => updateStatus(selected.id, "resolved")}
-                      style={styles.resolveBtn}
-                    >
-                      Mark resolved
-                    </button>
+                    <>
+                      <input
+                        type="text"
+                        value={resolutionNote}
+                        onChange={(e) => setResolutionNote(e.target.value)}
+                        placeholder="Resolution note (sent to requester, optional)"
+                        style={styles.noteInput}
+                      />
+                      <button
+                        type="button"
+                        disabled={updating}
+                        onClick={() => updateStatus(selected.id, "resolved")}
+                        style={{ ...styles.resolveBtn, opacity: updating ? 0.6 : 1 }}
+                      >
+                        {updating ? "Resolving…" : "Mark resolved"}
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"
+                      disabled={updating}
                       onClick={() => updateStatus(selected.id, "open")}
                       style={styles.reopenBtn}
                     >
@@ -253,8 +280,11 @@ const styles = {
   detailMeta: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 12.5, color: "#64748b" },
   metaSep: { color: "#cbd5e1" },
   detailBody: { background: "#f8fafc", borderRadius: 10, border: "1px solid #e2e8f0", padding: "14px 16px", fontSize: 14, color: "#1e293b", lineHeight: 1.6, whiteSpace: "pre-wrap" },
-  detailFooter: { display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" },
+  resolvedBox: { marginTop: 14, background: "rgba(34,197,94,0.08)", border: "1px solid rgba(34,197,94,0.25)", color: "#166534", borderRadius: 10, padding: "12px 14px", fontSize: 13.5, lineHeight: 1.5 },
+  resolvedLabel: { fontSize: 10.5, fontWeight: 700, letterSpacing: "0.12em", color: "#16a34a", marginBottom: 4 },
+  detailFooter: { display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap", alignItems: "center" },
   replyBtn: { display: "inline-block", padding: "10px 18px", borderRadius: 9, background: "#0a1929", color: "white", fontWeight: 700, fontSize: 13, textDecoration: "none" },
+  noteInput: { flex: "1 1 240px", padding: "9px 12px", borderRadius: 9, border: "1px solid rgba(10,25,41,0.14)", fontSize: 13, outline: "none", background: "#f8fafc", fontFamily: "inherit" },
   resolveBtn: { padding: "10px 18px", borderRadius: 9, background: "linear-gradient(135deg,#16a34a,#22c55e)", color: "white", border: "none", fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit" },
   reopenBtn: { padding: "10px 18px", borderRadius: 9, background: "#f1f5f9", color: "#334155", border: "1px solid rgba(10,25,41,0.1)", fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit" },
   empty: { padding: "24px 16px", textAlign: "center", color: "#64748b", fontSize: 13 },
