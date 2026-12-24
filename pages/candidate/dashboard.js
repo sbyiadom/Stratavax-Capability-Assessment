@@ -6,6 +6,7 @@ import Head from "next/head";
 import { useRequireAuth } from "../../utils/requireAuth";
 import { supabase } from "../../supabase/client";
 import CandidateSidebar, { MobileMenuButton } from "../../components/CandidateSidebar";
+import NextActionCard from "../../components/NextActionCard";
 
 // ============================================================
 // PRESERVED HELPERS
@@ -373,6 +374,13 @@ export default function CandidateDashboard() {
               </div>
             </div>
           </section>
+
+          <NextActionCard
+            assessments={assessments}
+            selfStatus={selfAssessmentStatus}
+            onStart={handleStartAssessment}
+            onStartSelf={() => router.push("/candidate/self-assessment/start")}
+          />
 
           <section style={{
             display: "grid",
