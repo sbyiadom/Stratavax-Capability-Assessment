@@ -1,9 +1,8 @@
 // pages/support.js
-// Candidate/supervisor/admin support page.
-// POSTs to /api/support/request so the request lands in the admin inbox
-// AND triggers an admin email. If the POST fails (e.g. not logged in or
-// API down), falls back to a prefilled mailto to the admin so the user
-// still has a working path.
+// Support form with specific categories.
+// Routing (server-side, POST /api/support/request):
+//   unlock                                      → the candidate's supervisor (fallback: admin)
+//   password / system / assessment / supervisor / general → admin
 
 import { useState } from "react";
 import Head from "next/head";
@@ -13,11 +12,12 @@ import { supabase } from "../supabase/client";
 const ADMIN_EMAIL = "stratavaxadmin@gmail.com";
 
 const CATEGORIES = [
-  { value: "unlock", label: "Assessment unlock" },
-  { value: "login", label: "Login / password" },
-  { value: "supervisor", label: "Supervisor link" },
-  { value: "assessment", label: "Assessment issue" },
-  { value: "general", label: "General" },
+  { value: "unlock",     label: "Unlock an assessment",       hint: "Routed to your supervisor" },
+  { value: "password",   label: "Password / login problem",   hint: "Routed to Stratavax admin" },
+  { value: "system",     label: "System issue / bug",         hint: "Routed to Stratavax admin" },
+  { value: "assessment", label: "Assessment content issue",   hint: "Routed to Stratavax admin" },
+  { value: "supervisor", label: "Supervisor link issue",      hint: "Routed to Stratavax admin" },
+  { value: "general",    label: "General question",           hint: "Routed to Stratavax admin" },
 ];
 
 export default function SupportPage() {
@@ -25,9 +25,11 @@ export default function SupportPage() {
   const [category, setCategory] = useState("unlock");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [fallbackHref, setFallbackHref] = useState(null);
+
+  const selectedCategory = CATEGORIES.find((c) => c.value === category);
 
   function buildMailto() {
     const s = subject || "Support request — Stratavax Assessment Platform";
@@ -66,14 +68,13 @@ export default function SupportPage() {
 
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || !data.success) {
-        // Fall back to mailto — the request may still not have landed in the inbox.
         setFallbackHref(buildMailto());
         setError(
           (data.error || "Could not submit the request to the platform.") +
-            " You can still email us directly using the button below."
+          " You can still email us directly using the button below."
         );
       } else {
-        setSent(true);
+        setResult({ routedTo: data.routedTo, emailSent: data.emailSent, id: data.id });
       }
     } catch (err) {
       setFallbackHref(buildMailto());
@@ -82,6 +83,9 @@ export default function SupportPage() {
       setSending(false);
     }
   }
+
+  const routedLabel =
+    result?.routedTo === "supervisor" ? "your supervisor" : "the Stratavax admin team";
 
   return (
     <>
@@ -95,29 +99,32 @@ export default function SupportPage() {
             <span style={styles.brandName}>STRATAVAX</span>
           </div>
 
-          {sent ? (
+          {result ? (
             <>
               <h1 style={styles.title}>Request received</h1>
               <p style={styles.subtitle}>
-                Thanks — your request is in the Stratavax support inbox and a notification has been sent to the admin team.
-                We’ll get back to you at the email on your account.
+                Your request has been routed to <strong>{routedLabel}</strong>.
+                {result.emailSent
+                  ? " A notification email has been sent."
+                  : " (Email notification could not be sent, but the request is saved and visible in the inbox.)"}
+                {" "}You’ll be notified when it’s resolved.
               </p>
               <div style={styles.footerRow}>
                 <Link href="/candidate/dashboard" style={styles.secondaryBtn}>Back to dashboard</Link>
-                <Link href="/login" style={styles.ghostBtn}>Go to login</Link>
+                <Link href="/support" style={styles.ghostBtn}>Submit another</Link>
               </div>
             </>
           ) : (
             <>
               <h1 style={styles.title}>How can we help?</h1>
               <p style={styles.subtitle}>
-                Send a support request — it goes straight to the Stratavax admin inbox and to{" "}
-                <a href={`mailto:${ADMIN_EMAIL}`} style={styles.inlineLink}>{ADMIN_EMAIL}</a>.
+                Pick the type of request — we’ll route it to the right person
+                (your supervisor for unlocks, the admin team for everything else).
               </p>
 
               <form onSubmit={handleSubmit} style={styles.form}>
                 <label style={styles.label}>
-                  Category
+                  Type of request
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
@@ -127,6 +134,7 @@ export default function SupportPage() {
                       <option key={c.value} value={c.value}>{c.label}</option>
                     ))}
                   </select>
+                  <span style={styles.hint}>{selectedCategory?.hint}</span>
                 </label>
                 <label style={styles.label}>
                   Subject
@@ -164,11 +172,10 @@ export default function SupportPage() {
               </form>
 
               <div style={styles.divider} />
-              <p style={styles.helpText}>Common issues</p>
+              <p style={styles.helpText}>Where do my requests go?</p>
               <ul style={styles.helpList}>
-                <li>Assessment blocked → unlock via your supervisor or the admin.</li>
-                <li>Can’t log in → use the “Reset Password” flow, or email the admin.</li>
-                <li>Supervisor missing on your dashboard → admin can link the accounts.</li>
+                <li><strong>Unlock an assessment</strong> → your supervisor.</li>
+                <li><strong>Password / login, system, assessment content, supervisor link issues, general</strong> → the Stratavax admin team.</li>
               </ul>
 
               <div style={styles.footerRow}>
@@ -192,9 +199,9 @@ const styles = {
   brandName: { fontSize: 16, fontWeight: 800, letterSpacing: "0.14em", color: "#0a1929" },
   title: { fontSize: 24, fontWeight: 800, color: "#0a1929", margin: "0 0 6px 0", lineHeight: 1.25 },
   subtitle: { fontSize: 14, color: "#475569", lineHeight: 1.55, margin: "0 0 20px 0" },
-  inlineLink: { color: "#4f46e5", fontWeight: 600, textDecoration: "none" },
   form: { display: "flex", flexDirection: "column", gap: 12 },
   label: { display: "flex", flexDirection: "column", gap: 6, fontSize: 12, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em" },
+  hint: { fontSize: 11, fontWeight: 500, color: "#94a3b8", textTransform: "none", letterSpacing: 0, marginTop: 2 },
   input: { padding: "10px 12px", borderRadius: 10, border: "1px solid rgba(10,25,41,0.14)", fontSize: 14, color: "#0a1929", fontWeight: 500, outline: "none", background: "#f8fafc" },
   errorBox: { padding: "10px 12px", borderRadius: 10, background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", color: "#b91c1c", fontSize: 13, lineHeight: 1.45 },
   actionRow: { display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4 },
