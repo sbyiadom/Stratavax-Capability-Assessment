@@ -51,7 +51,7 @@ export default function SupervisorContactCard({ candidateName = "Candidate" }) {
   const mailto = buildMailto(supervisor, candidateName);
 
   return (
-    <section style={styles.wrap} aria-label="Your supervisor">
+    <section id="supervisor-contact-card" style={styles.wrap} aria-label="Your supervisor">
       <div style={styles.left}>
         <div style={styles.avatar} aria-hidden="true">{initial}</div>
         <div style={styles.text}>
