@@ -242,7 +242,6 @@ export default function CandidateDashboard() {
       if (!resp.ok || !data.success) return;
       const items = data.items || [];
       if (items.length === 0) { setSelfAssessmentStatus(null); return; }
-      // If any is in_progress → "in_progress". Else if all completed → "completed".
       if (items.some((i) => i.status === 'in_progress')) { setSelfAssessmentStatus('in_progress'); return; }
       if (items.every((i) => i.status === 'completed')) { setSelfAssessmentStatus('completed'); return; }
       setSelfAssessmentStatus('not_started');
@@ -382,6 +381,7 @@ export default function CandidateDashboard() {
             selfStatus={selfAssessmentStatus}
             onStart={handleStartAssessment}
             onStartSelf={() => router.push("/candidate/self-assessment/start")}
+            candidateName={userName}
             onRequestUnlock={() => {
               if (typeof document !== "undefined") {
                 const el = document.getElementById("supervisor-contact-card");
@@ -390,7 +390,13 @@ export default function CandidateDashboard() {
                   return;
                 }
               }
-              router.push("/support");
+              if (typeof window !== "undefined") {
+                const subject = encodeURIComponent("Assessment unlock request");
+                const body = encodeURIComponent(
+                  `Hi Stratavax team,\n\nI'd like to request that my assessments be unlocked so I can continue.\n\nThank you,\n${userName}`
+                );
+                window.location.href = `mailto:stratavaxadmin@gmail.com?subject=${subject}&body=${body}`;
+              }
             }}
           />
 
