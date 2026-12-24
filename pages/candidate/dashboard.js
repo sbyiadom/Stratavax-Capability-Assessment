@@ -7,6 +7,7 @@ import { useRequireAuth } from "../../utils/requireAuth";
 import { supabase } from "../../supabase/client";
 import CandidateSidebar, { MobileMenuButton } from "../../components/CandidateSidebar";
 import NextActionCard from "../../components/NextActionCard";
+import SupervisorContactCard from "../../components/SupervisorContactCard";
 
 // ============================================================
 // PRESERVED HELPERS
@@ -380,7 +381,15 @@ export default function CandidateDashboard() {
             selfStatus={selfAssessmentStatus}
             onStart={handleStartAssessment}
             onStartSelf={() => router.push("/candidate/self-assessment/start")}
+            onRequestUnlock={() => {
+              if (typeof document !== "undefined") {
+                const el = document.getElementById("supervisor-contact-card");
+                if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+              }
+            }}
           />
+
+          <SupervisorContactCard candidateName={userName} />
 
           <section style={{
             display: "grid",
