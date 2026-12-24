@@ -1,5 +1,7 @@
 // utils/emailService.js
 // Phase 3 item 8 — outbound email helpers.
+// MODIFIED: candidate-facing helpers now also write a row to
+// candidate_notifications so the in-app bell reflects the same events.
 
 const SITE_URL =
   typeof process !== 'undefined' && process.env.NEXT_PUBLIC_SITE_URL
@@ -16,7 +18,6 @@ function deliveryEnabled() {
 
 // ============================================================
 // Shared HTML shell
-// MODIFIED: Added `contactRole` parameter to the footer text.
 // ============================================================
 function shell({ heading, accent, bodyHtml, ctaLabel, ctaUrl, contactRole = 'supervisor' }) {
   return `
@@ -106,6 +107,65 @@ async function postEmail({ to, toName, subject, html, text }) {
 }
 
 // ============================================================
+// Internal — write a row to candidate_notifications
+// Best-effort: never throws, never blocks the email.
+// Looks up candidate_id by email (candidate_profiles.email → id).
+// ============================================================
+async function insertCandidateNotification({
+  candidateEmail,
+  candidateId,
+  assessmentId = null,
+  type,
+  title,
+  message,
+  scheduledStart = null,
+  scheduledEnd = null,
+}) {
+  try {
+    if (typeof process === 'undefined') return;
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!supabaseUrl || !serviceRoleKey) return;
+
+    // Lazy import so this module stays safe to import from client bundles.
+    const { createClient } = await import('@supabase/supabase-js');
+    const serviceClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false },
+    });
+
+    let cid = candidateId || null;
+    if (!cid && candidateEmail) {
+      const { data: profile } = await serviceClient
+        .from('candidate_profiles')
+        .select('id')
+        .eq('email', candidateEmail)
+        .maybeSingle();
+      cid = profile?.id || null;
+    }
+    if (!cid) {
+      console.warn('[emailService] insertCandidateNotification: no candidate_id for', candidateEmail);
+      return;
+    }
+
+    const { error } = await serviceClient.from('candidate_notifications').insert({
+      candidate_id: cid,
+      assessment_id: assessmentId,
+      type,
+      title,
+      message,
+      scheduled_start: scheduledStart,
+      scheduled_end: scheduledEnd,
+    });
+
+    if (error) {
+      console.warn('[emailService] candidate_notifications insert error:', error.message);
+    }
+  } catch (err) {
+    console.warn('[emailService] insertCandidateNotification threw:', err?.message || err);
+  }
+}
+
+// ============================================================
 // PUBLIC — sendScheduleNotification
 // ============================================================
 export async function sendScheduleNotification({
@@ -116,7 +176,6 @@ export async function sendScheduleNotification({
   scheduledEnd,
   supervisorName
 }) {
-  // ... (unchanged code)
   if (!candidateEmail || !assessmentTitle) {
     return { success: false, error: 'candidateEmail and assessmentTitle are required' };
   }
@@ -156,12 +215,35 @@ export async function sendScheduleNotification({
     bodyHtml: body,
     ctaLabel: 'Go to Assessment Portal',
     ctaUrl: portalUrl,
-    contactRole: 'supervisor' // Existing behavior
+    contactRole: 'supervisor'
   });
 
-  const text = `...`; // unchanged
+  const text = `STRATAVAX - Assessment Scheduled
 
-  return postEmail({ to: candidateEmail, toName: candidateName, subject, html, text });
+Hello ${candidateName || 'Candidate'},
+
+${intro}
+${assessmentTitle}
+Starts: ${startFormatted || 'To be confirmed'}
+Ends: ${endFormatted || 'To be confirmed'}
+
+Log in: ${portalUrl}
+
+© 2026 Stratavax - Talent Assessment Platform
+`;
+
+  const result = await postEmail({ to: candidateEmail, toName: candidateName, subject, html, text });
+
+  await insertCandidateNotification({
+    candidateEmail,
+    type: 'assessment_scheduled',
+    title: 'Assessment scheduled',
+    message: `${assessmentTitle}${startFormatted ? ` starts ${startFormatted}` : ''}${endFormatted ? ` and ends ${endFormatted}` : ''}.`,
+    scheduledStart: scheduledStart || null,
+    scheduledEnd: scheduledEnd || null,
+  });
+
+  return result;
 }
 
 // ============================================================
@@ -173,7 +255,6 @@ export async function sendAssignmentNotification({
   assessmentTitle,
   supervisorName
 }) {
-  // ... (unchanged code)
   if (!candidateEmail || !assessmentTitle) {
     return { success: false, error: 'candidateEmail and assessmentTitle are required' };
   }
@@ -209,12 +290,31 @@ export async function sendAssignmentNotification({
     bodyHtml: body,
     ctaLabel: 'Go to Assessment Portal',
     ctaUrl: portalUrl,
-    contactRole: 'supervisor' // Existing behavior
+    contactRole: 'supervisor'
   });
 
-  const text = `...`; // unchanged
+  const text = `STRATAVAX - New Assessment Assigned
 
-  return postEmail({ to: candidateEmail, toName: candidateName, subject, html, text });
+Hello ${candidateName || 'Candidate'},
+
+${intro}
+${assessmentTitle}
+
+Log in: ${portalUrl}
+
+© 2026 Stratavax - Talent Assessment Platform
+`;
+
+  const result = await postEmail({ to: candidateEmail, toName: candidateName, subject, html, text });
+
+  await insertCandidateNotification({
+    candidateEmail,
+    type: 'assessment_assigned',
+    title: 'New assessment assigned',
+    message: `${assessmentTitle} has been assigned to you.`,
+  });
+
+  return result;
 }
 
 // ============================================================
@@ -281,7 +381,7 @@ export async function sendSupervisorAssignedToCandidateNotification({
     bodyHtml: body,
     ctaLabel: 'Go to Portal',
     ctaUrl: portalUrl,
-    contactRole: 'supervisor' // Candidate contacts supervisor
+    contactRole: 'supervisor'
   });
 
   const text = `STRATAVAX - Supervisor Assignment
@@ -301,11 +401,24 @@ Log in: ${portalUrl}
 © 2026 Stratavax - Talent Assessment Platform
 `;
 
-  return postEmail({ to: candidateEmail, toName: candidateName, subject, html, text });
+  const result = await postEmail({ to: candidateEmail, toName: candidateName, subject, html, text });
+
+  await insertCandidateNotification({
+    candidateEmail,
+    type: 'supervisor_assigned',
+    title: 'Supervisor assigned',
+    message:
+      supervisorNames.length === 1
+        ? `You have been assigned to ${supervisorNames[0]}.`
+        : `You have been assigned to ${supervisorNames.length} supervisors.`,
+  });
+
+  return result;
 }
 
 // ============================================================
 // PUBLIC — sendCandidateAssignedToSupervisorNotification
+// (unchanged — goes to the supervisor, not the candidate)
 // ============================================================
 export async function sendCandidateAssignedToSupervisorNotification({
   supervisorEmail,
@@ -361,7 +474,7 @@ export async function sendCandidateAssignedToSupervisorNotification({
     bodyHtml: body,
     ctaLabel: 'Go to Supervisor Dashboard',
     ctaUrl: portalUrl,
-    contactRole: 'admin' // Supervisor contacts admin
+    contactRole: 'admin'
   });
 
   const text = `STRATAVAX - New Candidate Assigned
