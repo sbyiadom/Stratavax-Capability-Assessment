@@ -381,26 +381,9 @@ export default function CandidateDashboard() {
             selfStatus={selfAssessmentStatus}
             onStart={handleStartAssessment}
             onStartSelf={() => router.push("/candidate/self-assessment/start")}
-            candidateName={userName}
-            onRequestUnlock={() => {
-              if (typeof document !== "undefined") {
-                const el = document.getElementById("supervisor-contact-card");
-                if (el) {
-                  el.scrollIntoView({ behavior: "smooth", block: "center" });
-                  return;
-                }
-              }
-              if (typeof window !== "undefined") {
-                const subject = encodeURIComponent("Assessment unlock request");
-                const body = encodeURIComponent(
-                  `Hi Stratavax team,\n\nI'd like to request that my assessments be unlocked so I can continue.\n\nThank you,\n${userName}`
-                );
-                window.location.href = `mailto:stratavaxadmin@gmail.com?subject=${subject}&body=${body}`;
-              }
-            }}
           />
 
-          <SupervisorContactCard candidateName={userName} />
+          <SupervisorContactCard />
 
           <DeadlineBanner assessments={assessments} />
 
