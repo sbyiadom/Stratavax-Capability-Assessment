@@ -3,8 +3,11 @@
 // Routing (server-side, POST /api/support/request):
 //   unlock                                      → the candidate's supervisor (fallback: admin)
 //   password / system / assessment / supervisor / general → admin
+//
+// Reads ?category=... from the URL to preselect a category.
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/router";
 import Head from "next/head";
 import Link from "next/link";
 import { supabase } from "../supabase/client";
@@ -21,6 +24,7 @@ const CATEGORIES = [
 ];
 
 export default function SupportPage() {
+  const router = useRouter();
   const [subject, setSubject] = useState("");
   const [category, setCategory] = useState("unlock");
   const [message, setMessage] = useState("");
@@ -28,6 +32,15 @@ export default function SupportPage() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [fallbackHref, setFallbackHref] = useState(null);
+
+  // Preselect category from ?category=... (e.g. /support?category=unlock)
+  useEffect(() => {
+    const q = router.query.category;
+    const value = Array.isArray(q) ? q[0] : q;
+    if (value && CATEGORIES.some((c) => c.value === value)) {
+      setCategory(value);
+    }
+  }, [router.query.category]);
 
   const selectedCategory = CATEGORIES.find((c) => c.value === category);
 
