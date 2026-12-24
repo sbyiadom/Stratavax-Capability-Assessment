@@ -746,7 +746,7 @@ const styles = {
   loadingLogo: { fontSize: 32, fontWeight: 700, marginBottom: 20, letterSpacing: 2, color: "white" },
   loadingSpinner: { width: 50, height: 50, border: "4px solid rgba(255,255,255,0.2)", borderTop: "4px solid white", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 20px" },
   loadingText: { fontSize: 16, opacity: 0.9 },
-  topBar: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "12px 18px", background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", borderRadius: 14, border: "1px solid rgba(255,255,255,0.5)", boxShadow: "0 1px 3px rgba(10,25,41,0.08)", marginBottom: 14, flexWrap: "wrap" },
+  topBar: { position: "relative", zIndex: 50, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "12px 18px", background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", borderRadius: 14, border: "1px solid rgba(255,255,255,0.5)", boxShadow: "0 1px 3px rgba(10,25,41,0.08)", marginBottom: 14, flexWrap: "wrap" },
   topBarLeft: { display: "flex", alignItems: "center", gap: 14 },
   topBarRight: { display: "flex", alignItems: "center", gap: 10 },
   pageTitle: { fontSize: 20, fontWeight: 700, color: "#0a1929", margin: 0 },
