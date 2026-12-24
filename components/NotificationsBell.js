@@ -2,6 +2,10 @@
 // Bell icon + unread badge + dropdown (last 5 unread).
 // Reads /api/candidate/notifications; marks read via PATCH.
 // Renders a bare bell (no badge) when unreadCount === 0.
+//
+// NOTE: dropdown is rendered with a very high z-index and the wrapper
+// has z-index 60 so it always paints above sibling cards (the welcome
+// card has backdrop-filter which can otherwise overlap).
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/router";
@@ -56,7 +60,6 @@ export default function NotificationsBell() {
 
   useEffect(() => {
     load();
-    // Refresh every 60s while the tab is visible — cheap, keeps badge fresh
     const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 60000);
     return () => clearInterval(t);
   }, [load]);
@@ -179,7 +182,7 @@ export default function NotificationsBell() {
 }
 
 const styles = {
-  wrap: { position: "relative", display: "inline-block" },
+  wrap: { position: "relative", display: "inline-block", zIndex: 60 },
   bellBtn: {
     position: "relative",
     width: 38, height: 38, borderRadius: 10,
@@ -205,7 +208,7 @@ const styles = {
     borderRadius: 14,
     border: "1px solid rgba(10,25,41,0.08)",
     boxShadow: "0 12px 40px rgba(10,25,41,0.18)",
-    zIndex: 1200,
+    zIndex: 9999,
     overflow: "hidden",
   },
   dropdownHeader: {
