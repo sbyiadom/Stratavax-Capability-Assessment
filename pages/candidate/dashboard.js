@@ -8,6 +8,7 @@ import { supabase } from "../../supabase/client";
 import CandidateSidebar, { MobileMenuButton } from "../../components/CandidateSidebar";
 import NextActionCard from "../../components/NextActionCard";
 import SupervisorContactCard from "../../components/SupervisorContactCard";
+import DeadlineBanner from "../../components/DeadlineBanner";
 
 // ============================================================
 // PRESERVED HELPERS
@@ -390,6 +391,8 @@ export default function CandidateDashboard() {
           />
 
           <SupervisorContactCard candidateName={userName} />
+
+          <DeadlineBanner assessments={assessments} />
 
           <section style={{
             display: "grid",
