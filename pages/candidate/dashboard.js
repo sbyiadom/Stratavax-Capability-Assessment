@@ -340,20 +340,20 @@ export default function CandidateDashboard() {
               </div>
             </div>
             <div style={styles.topBarRight}>
-              {stats.blocked > 0 && stats.ready === 0 && stats.inProgress === 0 && (
-                <button
-                  type="button"
-                  aria-label="Request assessment unlock"
-                  title="Request assessment unlock"
-                  onClick={() => router.push("/support?category=unlock")}
-                  style={styles.requestIconBtn}
-                >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M5 12h14M13 6l6 6-6 6" />
-                  </svg>
-                </button>
-              )}
+              <button
+                type="button"
+                aria-label="Help"
+                title="Help"
+                onClick={() => router.push("/support")}
+                style={styles.requestIconBtn}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M9.5 9.2a2.6 2.6 0 1 1 3.6 2.4c-.7.3-1.1.9-1.1 1.6v.3" />
+                  <circle cx="12" cy="17" r="0.6" fill="currentColor" stroke="none" />
+                </svg>
+              </button>
               <NotificationsBell />
               <Link href="/candidate/profile" style={styles.profileChip}>
                 <span style={styles.profileChipAvatar}>{userName.charAt(0).toUpperCase()}</span>
@@ -371,7 +371,7 @@ export default function CandidateDashboard() {
               <p style={styles.welcomeText}>
                 {stats.ready + stats.inProgress > 0
                   ? "Pick up where you left off or start a new assessment below."
-                  : "All assessments are currently blocked. Use the request icon above to ask for an unlock."}
+                  : "All assessments are currently blocked. Use the Help button above to request an unlock."}
               </p>
             </div>
             <div style={styles.progressRing}>
