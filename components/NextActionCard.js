@@ -1,37 +1,23 @@
 // components/NextActionCard.js
 // 60px card at the top of the candidate dashboard.
-// Answers "what do I do now?" using a strict priority order:
+// Priority order:
 //   1. in-progress          → Resume
 //   2. else unblocked/ready → Start
 //   3. else all done        → View results
-//   4. else all blocked     → Request unlock
+//   4. else all blocked     → Request unlock → navigates to /support
 //
-// "Request unlock" first calls onRequestUnlock (dashboard scrolls to the
-// supervisor card). If no handler is passed, it opens a mailto to the
-// Stratavax admin so the button is never dead and never 404s.
+// The "Request unlock" CTA always navigates to /support — a real page
+// where the candidate picks a category and submits. No scroll-to-card,
+// no dead click.
 
 import { useMemo } from "react";
 import { useRouter } from "next/router";
-
-const ADMIN_EMAIL = "stratavaxadmin@gmail.com";
-
-function adminMailto(candidateName) {
-  const subject = encodeURIComponent("Assessment unlock request");
-  const body = encodeURIComponent(
-    `Hi Stratavax team,\n\n` +
-    `I'd like to request that my assessments be unlocked so I can continue.\n\n` +
-    `Thank you,\n${candidateName || "Candidate"}`
-  );
-  return `mailto:${ADMIN_EMAIL}?subject=${subject}&body=${body}`;
-}
 
 export default function NextActionCard({
   assessments = [],
   selfStatus = null,
   onStart,
   onStartSelf,
-  onRequestUnlock,
-  candidateName = "Candidate",
 }) {
   const router = useRouter();
 
@@ -81,17 +67,10 @@ export default function NextActionCard({
       return {
         kind: "unlock",
         label: "Request unlock",
-        detail: "Your assessments are blocked — ask your supervisor to unlock",
+        detail: "Your assessments are blocked — submit a support request",
         cta: "Request",
         tone: "warning",
-        onClick: () => {
-          // Let the dashboard handle it (scroll to supervisor card). If the
-          // handler is missing, fall back to emailing the admin directly.
-          if (onRequestUnlock) return onRequestUnlock();
-          if (typeof window !== "undefined") {
-            window.location.href = adminMailto(candidateName);
-          }
-        },
+        onClick: () => router.push("/support?category=unlock"),
       };
     }
 
@@ -119,7 +98,7 @@ export default function NextActionCard({
     }
 
     return null;
-  }, [assessments, selfStatus, onStart, onStartSelf, onRequestUnlock, candidateName, router]);
+  }, [assessments, selfStatus, onStart, onStartSelf, router]);
 
   if (!action) return null;
 
