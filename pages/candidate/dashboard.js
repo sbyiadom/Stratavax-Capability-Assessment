@@ -9,6 +9,7 @@ import CandidateSidebar, { MobileMenuButton } from "../../components/CandidateSi
 import NextActionCard from "../../components/NextActionCard";
 import SupervisorContactCard from "../../components/SupervisorContactCard";
 import DeadlineBanner from "../../components/DeadlineBanner";
+import NotificationsBell from "../../components/NotificationsBell";
 
 // ============================================================
 // PRESERVED HELPERS
@@ -340,6 +341,7 @@ export default function CandidateDashboard() {
               </div>
             </div>
             <div style={styles.topBarRight}>
+              <NotificationsBell />
               <Link href="/candidate/profile" style={styles.profileChip}>
                 <span style={styles.profileChipAvatar}>{userName.charAt(0).toUpperCase()}</span>
                 <span style={styles.profileChipName}>{userName}</span>
