@@ -1,7 +1,11 @@
 // utils/emailService.js
 // Phase 3 item 8 — outbound email helpers.
-// MODIFIED: candidate-facing helpers now also write a row to
-// candidate_notifications so the in-app bell reflects the same events.
+// MODIFIED:
+//   - candidate-facing helpers write to candidate_notifications
+//     (assessment_assigned / assessment_scheduled / supervisor_assigned)
+//   - supervisor-facing helper writes to supervisor_notifications
+//     (candidate_assigned)
+// Both writers are best-effort: they never throw and never block the email.
 
 const SITE_URL =
   typeof process !== 'undefined' && process.env.NEXT_PUBLIC_SITE_URL
@@ -162,6 +166,63 @@ async function insertCandidateNotification({
     }
   } catch (err) {
     console.warn('[emailService] insertCandidateNotification threw:', err?.message || err);
+  }
+}
+
+// ============================================================
+// Internal — write a row to supervisor_notifications
+// Best-effort: never throws, never blocks the email.
+// Looks up supervisor_id by email (supervisor_profiles.email → id).
+// Table shape: supervisor_id, user_id (candidate), assessment_id,
+// result_id, message, status ('unread'|'read'), created_at, read_at.
+// ============================================================
+async function insertSupervisorNotification({
+  supervisorEmail,
+  supervisorId,
+  userId = null,
+  assessmentId = null,
+  resultId = null,
+  message,
+}) {
+  try {
+    if (typeof process === 'undefined') return;
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!supabaseUrl || !serviceRoleKey) return;
+
+    const { createClient } = await import('@supabase/supabase-js');
+    const serviceClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false },
+    });
+
+    let sid = supervisorId || null;
+    if (!sid && supervisorEmail) {
+      const { data: profile } = await serviceClient
+        .from('supervisor_profiles')
+        .select('id')
+        .eq('email', supervisorEmail)
+        .maybeSingle();
+      sid = profile?.id || null;
+    }
+    if (!sid) {
+      console.warn('[emailService] insertSupervisorNotification: no supervisor_id for', supervisorEmail);
+      return;
+    }
+
+    const { error } = await serviceClient.from('supervisor_notifications').insert({
+      supervisor_id: sid,
+      user_id: userId,
+      assessment_id: assessmentId,
+      result_id: resultId,
+      message,
+      status: 'unread',
+    });
+
+    if (error) {
+      console.warn('[emailService] supervisor_notifications insert error:', error.message);
+    }
+  } catch (err) {
+    console.warn('[emailService] insertSupervisorNotification threw:', err?.message || err);
   }
 }
 
@@ -418,7 +479,7 @@ Log in: ${portalUrl}
 
 // ============================================================
 // PUBLIC — sendCandidateAssignedToSupervisorNotification
-// (unchanged — goes to the supervisor, not the candidate)
+// (goes to the supervisor; now also writes supervisor_notifications)
 // ============================================================
 export async function sendCandidateAssignedToSupervisorNotification({
   supervisorEmail,
@@ -490,5 +551,12 @@ ${portalUrl}
 © 2026 Stratavax - Talent Assessment Platform
 `;
 
-  return postEmail({ to: supervisorEmail, toName: supervisorName, subject, html, text });
+  const result = await postEmail({ to: supervisorEmail, toName: supervisorName, subject, html, text });
+
+  await insertSupervisorNotification({
+    supervisorEmail,
+    message: `${candidateName} has been assigned to you${isPrimary ? ' as your primary candidate' : ''}.`,
+  });
+
+  return result;
 }
