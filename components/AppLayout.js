@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabase } from "../supabase/client";
 import AdminSidebar from "./AdminSidebar";
 import CandidateSidebar, { MobileMenuButton } from "./CandidateSidebar";
+import SupervisorNotificationsBell from "./SupervisorNotificationsBell";
 
 const Icons = {
   Menu: () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>),
@@ -304,6 +305,23 @@ export default function AppLayout({ children, background, showNavigation = true 
             </div>
           </header>
         )}
+
+        {userRole === "supervisor" && (
+          <header style={styles.navBar}>
+            <div style={styles.navContainer}>
+              <div style={styles.navLeft}>
+                {isMobile && (
+                  <button onClick={toggleSidebar} style={styles.menuButton}><Icons.Menu /></button>
+                )}
+              </div>
+              <div style={styles.navRight}>
+                <SupervisorNotificationsBell />
+                <span style={styles.userRole}>{getRoleLabel(userRole)}</span>
+              </div>
+            </div>
+          </header>
+        )}
+
         <main style={{ flex: 1, position: 'relative' }}>{children}</main>
       </div>
     </div>
