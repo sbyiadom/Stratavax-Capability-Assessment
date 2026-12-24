@@ -98,12 +98,45 @@ function matchesFilter(a, key) {
   return f.statuses.includes(a.status);
 }
 
-// Normalize the ?filter= query value into a safe filter key.
 function resolveFilterFromQuery(queryValue) {
   if (Array.isArray(queryValue)) queryValue = queryValue[0];
   if (typeof queryValue === "string" && FILTER_KEYS.includes(queryValue)) return queryValue;
   return "all";
 }
+
+// Clean inline icons — no color emoji
+const Icon = {
+  Total: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+      <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+      <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+      <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+    </svg>
+  ),
+  Completed: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20 6L9 17l-5-5"/>
+    </svg>
+  ),
+  Ready: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="4" y="4" width="16" height="16" rx="3"/>
+    </svg>
+  ),
+  InProgress: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="9"/>
+      <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>
+    </svg>
+  ),
+  Blocked: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M5 5l14 14"/>
+    </svg>
+  ),
+};
 
 export default function CandidateDashboard() {
   const router = useRouter();
@@ -121,13 +154,11 @@ export default function CandidateDashboard() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [viewport, setViewport] = useState({ isMobile: false, isTablet: false });
 
-  // activeFilter is derived from the URL — single source of truth.
   const activeFilter = useMemo(
     () => resolveFilterFromQuery(router.query.filter),
     [router.query.filter]
   );
 
-  // setFilter updates the URL; the useMemo above recalculates activeFilter.
   const setFilter = useCallback((key) => {
     if (!FILTER_KEYS.includes(key)) return;
     const next = key === "all"
@@ -232,7 +263,6 @@ export default function CandidateDashboard() {
     <div style={styles.pageContainer}>
       <Head><title>Dashboard | Stratavax</title></Head>
 
-      {/* Sidebar — FIXED */}
       <div style={{
         position: 'fixed',
         zIndex: 1000,
@@ -303,7 +333,7 @@ export default function CandidateDashboard() {
               </p>
             </div>
             <div style={styles.progressRing}>
-              <svg width="120" height="120" viewBox="0 0 120 120">
+              <svg width="96" height="96" viewBox="0 0 120 120">
                 <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(10,25,41,0.08)" strokeWidth="10" />
                 <circle cx="60" cy="60" r="52" fill="none" stroke="url(#progressGrad)" strokeWidth="10" strokeLinecap="round" strokeDasharray={`${stats.total > 0 ? (stats.completed / stats.total) * 326.7 : 0} 326.7`} transform="rotate(-90 60 60)" />
                 <defs>
@@ -322,13 +352,13 @@ export default function CandidateDashboard() {
           <section style={{
             display: "grid",
             gridTemplateColumns: viewport.isMobile ? "repeat(2, minmax(0, 1fr))" : viewport.isTablet ? "repeat(3, minmax(0, 1fr))" : "repeat(5, minmax(0, 1fr))",
-            gap: 12, marginBottom: 24,
+            gap: 10, marginBottom: 18,
           }}>
-            <KpiCard label="Total Assigned" value={stats.total} accent="rgba(99, 102, 241, 0.12)" icon="◈" />
-            <KpiCard label="Completed" value={stats.completed} accent="rgba(34, 197, 94, 0.12)" icon="✔" />
-            <KpiCard label="Ready" value={stats.ready} accent="rgba(59, 130, 246, 0.12)" icon="▢" />
-            <KpiCard label="In Progress" value={stats.inProgress} accent="rgba(251, 191, 36, 0.12)" icon="◉" />
-            <KpiCard label="Blocked" value={stats.blocked} accent="rgba(148, 163, 184, 0.12)" icon="●" />
+            <KpiCard label="Total Assigned" value={stats.total} accent="rgba(99, 102, 241, 0.12)" icon={<Icon.Total />} />
+            <KpiCard label="Completed" value={stats.completed} accent="rgba(34, 197, 94, 0.12)" icon={<Icon.Completed />} />
+            <KpiCard label="Ready" value={stats.ready} accent="rgba(59, 130, 246, 0.12)" icon={<Icon.Ready />} />
+            <KpiCard label="In Progress" value={stats.inProgress} accent="rgba(251, 191, 36, 0.12)" icon={<Icon.InProgress />} />
+            <KpiCard label="Blocked" value={stats.blocked} accent="rgba(148, 163, 184, 0.12)" icon={<Icon.Blocked />} />
           </section>
 
           {error && (
@@ -375,17 +405,21 @@ export default function CandidateDashboard() {
             </div>
 
             {assessments.length === 0 ? (
-              <div style={styles.emptyState}>
-                <div style={styles.emptyIcon}>◇</div>
-                <p style={styles.emptyTitle}>No assessments available</p>
-                <p style={styles.emptySub}>Contact your supervisor to get assessments assigned to you.</p>
+              <div style={styles.emptyStateCompact}>
+                <span style={styles.emptyIconInline}>&#9671;</span>
+                <div style={styles.emptyTextWrap}>
+                  <span style={styles.emptyTitleInline}>No assessments available</span>
+                  <span style={styles.emptySubInline}>Contact your supervisor to get assessments assigned to you.</span>
+                </div>
               </div>
             ) : filteredAssessments.length === 0 ? (
-              <div style={styles.emptyState}>
-                <div style={styles.emptyIcon}>◇</div>
-                <p style={styles.emptyTitle}>No assessments in this category</p>
-                <p style={styles.emptySub}>Try a different filter or click "All" to see everything.</p>
-                <button onClick={() => setFilter("all")} style={styles.emptyResetBtn}>Show all</button>
+              <div style={styles.emptyStateCompact}>
+                <span style={styles.emptyIconInline}>&#9671;</span>
+                <div style={styles.emptyTextWrap}>
+                  <span style={styles.emptyTitleInline}>No assessments in this category</span>
+                  <span style={styles.emptySubInline}>Try a different filter or click "All" to see everything.</span>
+                </div>
+                <button onClick={() => setFilter("all")} style={styles.emptyResetBtnInline}>Show all</button>
               </div>
             ) : (
               <>
@@ -529,12 +563,12 @@ export default function CandidateDashboard() {
           <section style={styles.guidelinesSection}>
             <h3 style={styles.guidelinesTitle}>Assessment Guidelines</h3>
             <div style={styles.guidelinesGrid}>
-              <GuidelineCard icon="⏱" title="Time Limit" text="Assessment time limits depend on the assessment type. National Service is 90 minutes; other assessments are 120 minutes." />
-              <GuidelineCard icon="↻" title="Single Attempt" text="Each assessment can only be taken once. Results are final upon submission." />
-              <GuidelineCard icon="◉" title="Supervisor Approval" text="Most assessments require supervisor approval. National Service is always available." />
-              <GuidelineCard icon="◈" title="Auto-Save" text="Your answers are automatically saved. Resume in-progress assessments anytime." />
-              <GuidelineCard icon="◒" title="Data Privacy" text="Your assessment data is encrypted. Results are only shared with authorized supervisors." />
-              <GuidelineCard icon="◐" title="Fair Assessment" text="All candidates are assessed using the same standardized criteria." />
+              <GuidelineCard icon="01" title="Time Limit" text="Time limits depend on the assessment type. National Service is 90 minutes; other assessments are 120 minutes." />
+              <GuidelineCard icon="02" title="Single Attempt" text="Each assessment can only be taken once. Results are final upon submission." />
+              <GuidelineCard icon="03" title="Supervisor Approval" text="Most assessments require supervisor approval. National Service is always available." />
+              <GuidelineCard icon="04" title="Auto-Save" text="Your answers are automatically saved. Resume in-progress assessments anytime." />
+              <GuidelineCard icon="05" title="Data Privacy" text="Your assessment data is encrypted. Results are only shared with authorized supervisors." />
+              <GuidelineCard icon="06" title="Fair Assessment" text="All candidates are assessed using the same standardized criteria." />
             </div>
           </section>
 
@@ -623,7 +657,7 @@ function AssessmentDrawer({ assessment, isMobile, onClose, onStart }) {
           ) : isCompleted ? (
             <>
               <button type="button" onClick={onClose} style={styles.drawerSecondaryBtn}>Close</button>
-              <span style={styles.drawerCompletedTag}>✓ Completed</span>
+              <span style={styles.drawerCompletedTag}>Completed</span>
             </>
           ) : (
             <>
@@ -652,7 +686,7 @@ function KpiCard({ label, value, accent, icon }) {
 function GuidelineCard({ icon, title, text }) {
   return (
     <div style={styles.guidelineCard}>
-      <div style={styles.guidelineIcon}>{icon}</div>
+      <div style={styles.guidelineNum}>{icon}</div>
       <div>
         <h4 style={styles.guidelineCardTitle}>{title}</h4>
         <p style={styles.guidelineCardText}>{text}</p>
@@ -666,7 +700,7 @@ const styles = {
   mainColumn: { position: "relative", minHeight: "100vh", transition: "margin-left 220ms ease", overflow: "hidden" },
   pageBackground: { position: "fixed", inset: 0, backgroundImage: "url(/images/dashboard1-bg.jpg)", backgroundSize: "cover", backgroundPosition: "center", backgroundAttachment: "fixed", zIndex: 0, pointerEvents: "none", filter: "blur(2px) saturate(1.05)", transform: "scale(1.03)" },
   pageOverlay: { position: "fixed", inset: 0, background: "linear-gradient(180deg, rgba(10,25,41,0.28) 0%, rgba(10,25,41,0.14) 35%, rgba(10,25,41,0.32) 100%)", zIndex: 0, pointerEvents: "none" },
-  content: { position: "relative", zIndex: 1, minHeight: "100vh", width: "100%", display: "flex", flexDirection: "column", padding: "20px 24px 0", boxSizing: "border-box", maxWidth: 1800, margin: "0 auto" },
+  content: { position: "relative", zIndex: 1, minHeight: "100vh", width: "100%", display: "flex", flexDirection: "column", padding: "16px 20px 0", boxSizing: "border-box", maxWidth: 1800, margin: "0 auto" },
   loadingContainer: { minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", position: "relative", overflow: "hidden", background: "#0a1929" },
   loadingBackground: { position: "absolute", inset: 0, backgroundImage: "url(/images/loading-bg.jpg)", backgroundSize: "cover", backgroundPosition: "center", filter: "brightness(0.7)", zIndex: 0 },
   loadingOverlay: { position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(10,25,41,0.6), rgba(10,25,41,0.85))", zIndex: 0 },
@@ -674,57 +708,57 @@ const styles = {
   loadingLogo: { fontSize: 32, fontWeight: 700, marginBottom: 20, letterSpacing: 2, color: "white" },
   loadingSpinner: { width: 50, height: 50, border: "4px solid rgba(255,255,255,0.2)", borderTop: "4px solid white", borderRadius: "50%", animation: "spin 1s linear infinite", margin: "0 auto 20px" },
   loadingText: { fontSize: 16, opacity: 0.9 },
-  topBar: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, padding: "16px 20px", background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", borderRadius: 16, border: "1px solid rgba(255,255,255,0.5)", boxShadow: "0 1px 3px rgba(10,25,41,0.08)", marginBottom: 20, flexWrap: "wrap" },
+  topBar: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "12px 18px", background: "rgba(255,255,255,0.82)", backdropFilter: "blur(20px)", borderRadius: 14, border: "1px solid rgba(255,255,255,0.5)", boxShadow: "0 1px 3px rgba(10,25,41,0.08)", marginBottom: 14, flexWrap: "wrap" },
   topBarLeft: { display: "flex", alignItems: "center", gap: 14 },
   topBarRight: { display: "flex", alignItems: "center", gap: 10 },
-  pageTitle: { fontSize: 22, fontWeight: 700, color: "#0a1929", margin: 0 },
+  pageTitle: { fontSize: 20, fontWeight: 700, color: "#0a1929", margin: 0 },
   breadcrumb: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#94a3b8", marginTop: 2 },
   breadcrumbSep: { color: "#cbd5e1" },
   breadcrumbActive: { color: "#334155", fontWeight: 500 },
   profileChip: { display: "flex", alignItems: "center", gap: 8, padding: "6px 14px 6px 6px", background: "rgba(10,25,41,0.04)", border: "1px solid rgba(10,25,41,0.06)", borderRadius: 50, textDecoration: "none", color: "#0a1929", fontSize: 13, fontWeight: 500 },
   profileChipAvatar: { width: 28, height: 28, borderRadius: "50%", background: "linear-gradient(135deg,#6366f1,#4f46e5)", color: "white", fontWeight: 700, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center" },
   profileChipName: { maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  welcomeCard: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 24, padding: "28px 32px", background: "rgba(255,255,255,0.92)", backdropFilter: "blur(20px)", borderRadius: 18, border: "1px solid rgba(255,255,255,0.5)", boxShadow: "0 4px 24px rgba(10,25,41,0.08)", marginBottom: 20, flexWrap: "wrap" },
-  welcomeLeft: { flex: "1 1 320px", minWidth: 0 },
-  welcomeEyebrow: { fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", color: "#6366f1", marginBottom: 8 },
-  welcomeTitle: { fontSize: 24, fontWeight: 700, color: "#0a1929", margin: "0 0 6px 0", lineHeight: 1.3 },
+  welcomeCard: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20, padding: "20px 24px", background: "rgba(255,255,255,0.92)", backdropFilter: "blur(20px)", borderRadius: 16, border: "1px solid rgba(255,255,255,0.5)", boxShadow: "0 4px 24px rgba(10,25,41,0.08)", marginBottom: 16, flexWrap: "wrap" },
+  welcomeLeft: { flex: "1 1 300px", minWidth: 0 },
+  welcomeEyebrow: { fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", color: "#6366f1", marginBottom: 6 },
+  welcomeTitle: { fontSize: 20, fontWeight: 700, color: "#0a1929", margin: "0 0 4px 0", lineHeight: 1.3 },
   welcomeAccent: { color: "#6366f1" },
-  welcomeText: { fontSize: 14, color: "#64748b", margin: 0, lineHeight: 1.5 },
-  progressRing: { position: "relative", width: 120, height: 120, flexShrink: 0 },
+  welcomeText: { fontSize: 13.5, color: "#64748b", margin: 0, lineHeight: 1.5 },
+  progressRing: { position: "relative", width: 96, height: 96, flexShrink: 0 },
   progressRingInner: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" },
-  progressRingNumber: { fontSize: 22, fontWeight: 800, color: "#0a1929", lineHeight: 1 },
-  progressRingLabel: { fontSize: 11, color: "#64748b", fontWeight: 600, marginTop: 2 },
-  kpiCard: { display: "flex", alignItems: "center", gap: 14, padding: "16px 18px", background: "#ffffff", borderRadius: 14, border: "1px solid rgba(10,25,41,0.06)", boxShadow: "0 1px 3px rgba(10,25,41,0.08)", minWidth: 0 },
-  kpiIconBox: { width: 40, height: 40, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 700, flexShrink: 0 },
+  progressRingNumber: { fontSize: 18, fontWeight: 800, color: "#0a1929", lineHeight: 1 },
+  progressRingLabel: { fontSize: 10, color: "#64748b", fontWeight: 600, marginTop: 2 },
+  kpiCard: { display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", background: "#ffffff", borderRadius: 12, border: "1px solid rgba(10,25,41,0.06)", boxShadow: "0 1px 3px rgba(10,25,41,0.08)", minWidth: 0 },
+  kpiIconBox: { width: 32, height: 32, borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 },
   kpiBody: { display: "flex", flexDirection: "column", minWidth: 0 },
-  kpiValue: { fontSize: 24, fontWeight: 800, lineHeight: 1 },
-  kpiLabel: { fontSize: 12, color: "#1e293b", fontWeight: 600, marginTop: 4, textTransform: "uppercase", letterSpacing: "0.04em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
-  section: { marginBottom: 24 },
-  sectionHeader: { display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 14, flexWrap: "wrap", gap: 12 },
-  sectionTitle: { fontSize: 18, fontWeight: 700, color: "#0a1929", margin: 0 },
-  sectionSubtitle: { fontSize: 13, color: "#475569", margin: "3px 0 0 0" },
-  sectionCount: { fontSize: 12, fontWeight: 600, color: "#334155", padding: "6px 14px", background: "rgba(255,255,255,0.9)", backdropFilter: "blur(20px)", borderRadius: 50, border: "1px solid rgba(255,255,255,0.5)", whiteSpace: "nowrap" },
-  filterChips: { display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" },
-  filterChip: { display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 14px", border: "1px solid", borderRadius: 50, cursor: "pointer", fontFamily: "inherit", fontSize: 13 },
-  filterChipDot: { width: 8, height: 8, borderRadius: "50%" },
-  filterChipCount: { fontSize: 12, fontWeight: 700, padding: "1px 7px", borderRadius: 50, minWidth: 20, textAlign: "center" },
-  tableWrapper: { background: "rgba(255,255,255,0.96)", backdropFilter: "blur(20px)", borderRadius: 14, border: "1px solid rgba(255,255,255,0.6)", boxShadow: "0 4px 24px rgba(10,25,41,0.08)", overflow: "hidden", marginBottom: 20 },
-  table: { width: "100%", borderCollapse: "collapse", fontSize: 13.5 },
-  th: { padding: "12px 16px", textAlign: "left", fontSize: 12, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em", background: "rgba(248,250,252,0.9)", borderBottom: "1px solid rgba(10,25,41,0.06)", whiteSpace: "nowrap" },
+  kpiValue: { fontSize: 20, fontWeight: 800, lineHeight: 1 },
+  kpiLabel: { fontSize: 11, color: "#1e293b", fontWeight: 600, marginTop: 3, textTransform: "uppercase", letterSpacing: "0.04em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  section: { marginBottom: 18 },
+  sectionHeader: { display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: 10, flexWrap: "wrap", gap: 10 },
+  sectionTitle: { fontSize: 17, fontWeight: 700, color: "#0a1929", margin: 0 },
+  sectionSubtitle: { fontSize: 12.5, color: "#475569", margin: "2px 0 0 0" },
+  sectionCount: { fontSize: 11.5, fontWeight: 600, color: "#334155", padding: "5px 12px", background: "rgba(255,255,255,0.9)", backdropFilter: "blur(20px)", borderRadius: 50, border: "1px solid rgba(255,255,255,0.5)", whiteSpace: "nowrap" },
+  filterChips: { display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap" },
+  filterChip: { display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", border: "1px solid", borderRadius: 50, cursor: "pointer", fontFamily: "inherit", fontSize: 12.5 },
+  filterChipDot: { width: 7, height: 7, borderRadius: "50%" },
+  filterChipCount: { fontSize: 11, fontWeight: 700, padding: "1px 6px", borderRadius: 50, minWidth: 18, textAlign: "center" },
+  tableWrapper: { background: "rgba(255,255,255,0.96)", backdropFilter: "blur(20px)", borderRadius: 14, border: "1px solid rgba(255,255,255,0.6)", boxShadow: "0 4px 24px rgba(10,25,41,0.08)", overflow: "hidden", marginBottom: 16 },
+  table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
+  th: { padding: "10px 14px", textAlign: "left", fontSize: 11.5, fontWeight: 700, color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em", background: "rgba(248,250,252,0.9)", borderBottom: "1px solid rgba(10,25,41,0.06)", whiteSpace: "nowrap" },
   tr: { borderBottom: "1px solid rgba(10,25,41,0.04)" },
-  td: { padding: "14px 16px", color: "#334155", verticalAlign: "middle" },
+  td: { padding: "12px 14px", color: "#334155", verticalAlign: "middle" },
   tdName: { display: "flex", alignItems: "center", gap: 10, minWidth: 0 },
   tdColorDot: { width: 8, height: 8, borderRadius: "50%", flexShrink: 0 },
   tdNameStack: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 },
-  tdNameText: { fontSize: 14, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  tdNameText: { fontSize: 13.5, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   tdNsTag: { fontSize: 9, fontWeight: 800, padding: "2px 6px", background: "rgba(29,78,216,0.12)", color: "#1d4ed8", borderRadius: 4 },
-  tdType: { fontSize: 12.5, color: "#64748b" },
-  tdMuted: { fontSize: 13, color: "#64748b" },
-  tdCompleted: { fontSize: 13, fontWeight: 600, color: "#16a34a" },
-  statusPill: { display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", borderRadius: 50, fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" },
+  tdType: { fontSize: 12, color: "#64748b" },
+  tdMuted: { fontSize: 12.5, color: "#64748b" },
+  tdCompleted: { fontSize: 12.5, fontWeight: 600, color: "#16a34a" },
+  statusPill: { display: "inline-flex", alignItems: "center", gap: 6, padding: "3px 9px", borderRadius: 50, fontSize: 11.5, fontWeight: 600, whiteSpace: "nowrap" },
   statusDot: { width: 6, height: 6, borderRadius: "50%", flexShrink: 0 },
-  expiryPill: { display: "inline-block", padding: "4px 10px", borderRadius: 6, fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" },
-  rowAction: { padding: "7px 16px", color: "white", border: "none", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" },
+  expiryPill: { display: "inline-block", padding: "3px 9px", borderRadius: 6, fontSize: 11.5, fontWeight: 700, whiteSpace: "nowrap" },
+  rowAction: { padding: "6px 14px", color: "white", border: "none", borderRadius: 8, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" },
   mobileList: { display: "flex", flexDirection: "column", gap: 10, marginBottom: 20 },
   mobileCard: { padding: "16px", background: "rgba(255,255,255,0.96)", backdropFilter: "blur(20px)", borderRadius: 12, border: "1px solid rgba(255,255,255,0.6)", cursor: "pointer" },
   mobileCardHeader: { display: "flex", alignItems: "center", gap: 8, marginBottom: 10 },
@@ -733,23 +767,24 @@ const styles = {
   mobileCardStats: { display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#64748b", marginBottom: 12 },
   mobileDot: { color: "#cbd5e1" },
   mobileAction: { width: "100%", padding: "10px 16px", color: "white", border: "none", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" },
-  emptyState: { textAlign: "center", padding: "60px 40px", background: "rgba(255,255,255,0.92)", backdropFilter: "blur(20px)", borderRadius: 16, border: "1px solid rgba(255,255,255,0.5)", marginBottom: 20 },
-  emptyIcon: { fontSize: 42, color: "#cbd5e1", marginBottom: 12 },
-  emptyTitle: { fontSize: 17, fontWeight: 700, color: "#0a1929", margin: "0 0 6px 0" },
-  emptySub: { fontSize: 13.5, color: "#64748b", margin: 0 },
-  emptyResetBtn: { marginTop: 16, padding: "8px 20px", background: "linear-gradient(135deg,#1a237e,#4f46e5)", color: "white", border: "none", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" },
-  errorBox: { marginBottom: 16, padding: "12px 16px", borderRadius: 12, background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", color: "#b91c1c", display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13.5, gap: 12 },
-  retryButton: { padding: "6px 16px", background: "#ef4444", color: "white", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 12, fontWeight: 600 },
-  guidelinesSection: { marginBottom: 20, background: "rgba(255,255,255,0.92)", backdropFilter: "blur(20px)", borderRadius: 16, padding: "24px 28px", border: "1px solid rgba(255,255,255,0.5)", boxShadow: "0 1px 3px rgba(10,25,41,0.08)" },
-  guidelinesTitle: { fontSize: 16, fontWeight: 700, color: "#0a1929", margin: "0 0 16px 0" },
-  guidelinesGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 12 },
-  guidelineCard: { display: "flex", alignItems: "flex-start", gap: 12, padding: "14px 16px", background: "#f8fafc", borderRadius: 10, border: "1px solid #f1f5f9" },
-  guidelineIcon: { fontSize: 20, flexShrink: 0, color: "#6366f1", fontWeight: 700, lineHeight: 1.2 },
-  guidelineCardTitle: { fontSize: 13, fontWeight: 700, color: "#0a1929", margin: "0 0 3px 0" },
-  guidelineCardText: { fontSize: 12.5, color: "#475569", margin: 0, lineHeight: 1.5 },
-  infoNote: { padding: "14px 20px", background: "rgba(219,234,254,0.75)", borderRadius: 12, display: "flex", alignItems: "flex-start", gap: 12, color: "#1e40af", fontSize: 13, border: "1px solid rgba(59,130,246,0.2)", lineHeight: 1.6, marginBottom: 20 },
-  infoIcon: { fontSize: 15, fontWeight: 700, flexShrink: 0, width: 18, height: 18, borderRadius: "50%", background: "#3b82f6", color: "white", display: "flex", alignItems: "center", justifyContent: "center", fontStyle: "italic", fontFamily: "Georgia, serif" },
-  footer: { marginTop: "auto", padding: "20px 0 24px", borderTop: "1px solid rgba(10,25,41,0.06)" },
+  emptyStateCompact: { display: "flex", alignItems: "center", gap: 14, padding: "16px 20px", background: "rgba(255,255,255,0.92)", backdropFilter: "blur(20px)", borderRadius: 12, border: "1px solid rgba(255,255,255,0.5)", marginBottom: 16 },
+  emptyIconInline: { fontSize: 22, color: "#cbd5e1", lineHeight: 1 },
+  emptyTextWrap: { display: "flex", flexDirection: "column", gap: 2, flex: 1, minWidth: 0 },
+  emptyTitleInline: { fontSize: 14, fontWeight: 700, color: "#0a1929" },
+  emptySubInline: { fontSize: 12.5, color: "#64748b" },
+  emptyResetBtnInline: { marginLeft: "auto", padding: "7px 16px", background: "linear-gradient(135deg,#1a237e,#4f46e5)", color: "white", border: "none", borderRadius: 8, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" },
+  errorBox: { marginBottom: 12, padding: "10px 14px", borderRadius: 10, background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)", color: "#b91c1c", display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 13, gap: 12 },
+  retryButton: { padding: "5px 14px", background: "#ef4444", color: "white", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 12, fontWeight: 600 },
+  guidelinesSection: { marginBottom: 14, background: "rgba(255,255,255,0.92)", backdropFilter: "blur(20px)", borderRadius: 14, padding: "18px 22px", border: "1px solid rgba(255,255,255,0.5)", boxShadow: "0 1px 3px rgba(10,25,41,0.08)" },
+  guidelinesTitle: { fontSize: 15, fontWeight: 700, color: "#0a1929", margin: "0 0 12px 0" },
+  guidelinesGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 },
+  guidelineCard: { display: "flex", alignItems: "flex-start", gap: 10, padding: "12px 14px", background: "#f8fafc", borderRadius: 10, border: "1px solid #f1f5f9" },
+  guidelineNum: { width: 26, height: 26, borderRadius: 6, background: "rgba(99,102,241,0.1)", color: "#4f46e5", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, letterSpacing: "0.04em" },
+  guidelineCardTitle: { fontSize: 12.5, fontWeight: 700, color: "#0a1929", margin: "0 0 2px 0" },
+  guidelineCardText: { fontSize: 12, color: "#475569", margin: 0, lineHeight: 1.5 },
+  infoNote: { padding: "10px 16px", background: "rgba(219,234,254,0.75)", borderRadius: 10, display: "flex", alignItems: "flex-start", gap: 10, color: "#1e40af", fontSize: 12.5, border: "1px solid rgba(59,130,246,0.2)", lineHeight: 1.55, marginBottom: 16 },
+  infoIcon: { fontSize: 14, fontWeight: 700, flexShrink: 0, width: 16, height: 16, borderRadius: "50%", background: "#3b82f6", color: "white", display: "flex", alignItems: "center", justifyContent: "center", fontStyle: "italic", fontFamily: "Georgia, serif" },
+  footer: { marginTop: "auto", padding: "16px 0 20px", borderTop: "1px solid rgba(10,25,41,0.06)" },
   footerContent: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" },
   footerLeft: { display: "flex", alignItems: "center", gap: 8 },
   footerBrand: { fontSize: 13, fontWeight: 700, color: "#0a1929" },
