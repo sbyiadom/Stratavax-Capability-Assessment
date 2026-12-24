@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/router";
 
 // ============================================================
-// Inline SVG icons (no dependency)
+// Inline SVG icons
 // ============================================================
 const Icon = {
   Grid: (props) => (
@@ -116,6 +116,13 @@ const Icon = {
       <path d="M5 5l14 14" />
     </svg>
   ),
+  SelfAssessment: (props) => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+      strokeLinejoin="round" {...props}>
+      <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.9 5.8 21.3l2.4-7.4L2 9.4h7.6z" />
+    </svg>
+  ),
 };
 
 // ============================================================
@@ -132,6 +139,9 @@ const NAV_SECTIONS = [
   {
     label: "ASSESSMENTS",
     items: [
+      // Self-assessment link — top of the section, prominent.
+      // Navigates to the self-assessment runner page (starts a session if needed).
+      { key: "self-assessment", label: "Self-Assessment", href: "/candidate/self-assessment/start", icon: "SelfAssessment", exact: false, special: "self-assessment" },
       { key: "all",         label: "All Assessments", href: "/candidate/dashboard?filter=all",         icon: "AllAssessments", exact: false, filterKey: "all" },
       { key: "ready",       label: "Ready",           href: "/candidate/dashboard?filter=ready",       icon: "Ready",          exact: false, filterKey: "ready" },
       { key: "in_progress", label: "In Progress",     href: "/candidate/dashboard?filter=in_progress", icon: "InProgress",     exact: false, filterKey: "in_progress" },
@@ -207,12 +217,12 @@ export default function CandidateSidebar({
   onCloseMobile,
   showCloseButton = true,
   filterCounts = null,
+  selfAssessmentStatus = null,
 }) {
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
 
-  // ---------- Responsive breakpoint tracking ----------
   useEffect(() => {
     function update() {
       if (typeof window === "undefined") return;
@@ -224,21 +234,21 @@ export default function CandidateSidebar({
     return () => window.removeEventListener("resize", update);
   }, []);
 
-  // ---------- Auto-collapse on tablet ----------
   useEffect(() => {
     setCollapsed(isTablet);
   }, [isTablet]);
 
-  // ---------- Effective path fallback ----------
   const path = activePath || (router ? router.pathname : "");
   const queryFilter = router.query?.filter || null;
   const effectiveCollapsed = collapsed;
 
-  // Determine if a nav item is active. Filter links check both path and query.
   function itemIsActive(item) {
+    // Self-assessment special link — active when we're on the run page.
+    if (item.special === "self-assessment") {
+      return path.startsWith("/candidate/self-assessment");
+    }
     if (item.filterKey) {
       if (path !== "/candidate/dashboard") return false;
-      // "all" is active when there is no filter or filter=all
       if (item.filterKey === "all") return !queryFilter || queryFilter === "all";
       return queryFilter === item.filterKey;
     }
@@ -252,12 +262,7 @@ export default function CandidateSidebar({
   };
 
   return (
-    <aside
-      style={{
-        ...styles.sidebar,
-        width: effectiveCollapsed ? 72 : 260,
-      }}
-    >
+    <aside style={{ ...styles.sidebar, width: effectiveCollapsed ? 72 : 260 }}>
       {/* Brand */}
       <div
         style={{
@@ -266,24 +271,9 @@ export default function CandidateSidebar({
           padding: effectiveCollapsed ? "20px 0" : "20px 20px",
         }}
       >
-        <Link
-          href="/candidate/dashboard"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            textDecoration: "none",
-            color: "white",
-          }}
-        >
+        <Link href="/candidate/dashboard" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "white" }}>
           <div style={styles.brandMark}>
-            <Image
-              src="/images/stratavax-logo.png"
-              alt="Stratavax"
-              width={28}
-              height={28}
-              priority
-            />
+            <Image src="/images/stratavax-logo.png" alt="Stratavax" width={28} height={28} priority />
           </div>
           {!effectiveCollapsed && (
             <div style={{ display: "flex", flexDirection: "column", lineHeight: 1.1 }}>
@@ -294,12 +284,7 @@ export default function CandidateSidebar({
         </Link>
 
         {showCloseButton && onCloseMobile && (
-          <button
-            type="button"
-            aria-label="Close navigation"
-            onClick={onCloseMobile}
-            style={styles.closeBtn}
-          >
+          <button type="button" aria-label="Close navigation" onClick={onCloseMobile} style={styles.closeBtn}>
             <Icon.Close />
           </button>
         )}
@@ -316,6 +301,14 @@ export default function CandidateSidebar({
               const active = !item.disabled && itemIsActive(item);
               const IconCmp = Icon[item.icon];
               const count = item.filterKey ? getCount(item.filterKey) : null;
+              const isSelfAssessment = item.special === "self-assessment";
+
+              // Self-assessment status pill (optional)
+              const statusTag = isSelfAssessment && selfAssessmentStatus ? (
+                selfAssessmentStatus === "completed" ? "Done"
+                : selfAssessmentStatus === "in_progress" ? "Resume"
+                : null
+              ) : null;
 
               const content = (
                 <>
@@ -326,6 +319,8 @@ export default function CandidateSidebar({
                         ? "#ffd700"
                         : item.disabled
                         ? "rgba(255,255,255,0.25)"
+                        : isSelfAssessment
+                        ? "#a5b4fc"
                         : "rgba(255,255,255,0.7)",
                     }}
                   >
@@ -339,10 +334,34 @@ export default function CandidateSidebar({
                           ? "white"
                           : item.disabled
                           ? "rgba(255,255,255,0.3)"
+                          : isSelfAssessment
+                          ? "rgba(199,210,254,0.95)"
                           : "rgba(255,255,255,0.75)",
                       }}
                     >
                       {item.label}
+                    </span>
+                  )}
+                  {!effectiveCollapsed && statusTag && (
+                    <span
+                      style={{
+                        ...styles.statusTag,
+                        background:
+                          selfAssessmentStatus === "completed"
+                            ? "rgba(34,197,94,0.18)"
+                            : "rgba(251,191,36,0.18)",
+                        color:
+                          selfAssessmentStatus === "completed"
+                            ? "#86efac"
+                            : "#fcd34d",
+                        border: `1px solid ${
+                          selfAssessmentStatus === "completed"
+                            ? "rgba(34,197,94,0.35)"
+                            : "rgba(251,191,36,0.35)"
+                        }`,
+                      }}
+                    >
+                      {statusTag}
                     </span>
                   )}
                   {!effectiveCollapsed && count !== null && (
@@ -368,18 +387,21 @@ export default function CandidateSidebar({
               const sharedStyle = {
                 ...styles.navItem,
                 justifyContent: effectiveCollapsed ? "center" : "flex-start",
-                background: active ? "rgba(255,255,255,0.06)" : "transparent",
+                background: active
+                  ? "rgba(255,255,255,0.06)"
+                  : isSelfAssessment
+                  ? "rgba(99,102,241,0.10)"
+                  : "transparent",
                 cursor: item.disabled ? "not-allowed" : "pointer",
                 opacity: item.disabled ? 0.7 : 1,
+                ...(isSelfAssessment
+                  ? { border: "1px solid rgba(129,140,248,0.25)" }
+                  : {}),
               };
 
               if (item.disabled) {
                 return (
-                  <div
-                    key={item.key}
-                    style={sharedStyle}
-                    title={effectiveCollapsed ? `${item.label} — ${item.disabledNote}` : undefined}
-                  >
+                  <div key={item.key} style={sharedStyle} title={effectiveCollapsed ? `${item.label} — ${item.disabledNote}` : undefined}>
                     {content}
                   </div>
                 );
@@ -397,10 +419,10 @@ export default function CandidateSidebar({
                     }
                   }}
                   onMouseEnter={(e) => {
-                    if (!active) e.currentTarget.style.background = "rgba(255,255,255,0.04)";
+                    if (!active) e.currentTarget.style.background = isSelfAssessment ? "rgba(99,102,241,0.16)" : "rgba(255,255,255,0.04)";
                   }}
                   onMouseLeave={(e) => {
-                    if (!active) e.currentTarget.style.background = "transparent";
+                    if (!active) e.currentTarget.style.background = isSelfAssessment ? "rgba(99,102,241,0.10)" : "transparent";
                   }}
                 >
                   {content}
@@ -425,9 +447,7 @@ export default function CandidateSidebar({
               <div style={styles.avatar}>{initials(userName)}</div>
               <div style={styles.userMeta}>
                 <div style={styles.userName} title={userName}>{userName}</div>
-                {userEmail ? (
-                  <div style={styles.userEmail} title={userEmail}>{userEmail}</div>
-                ) : null}
+                {userEmail ? <div style={styles.userEmail} title={userEmail}>{userEmail}</div> : null}
               </div>
             </div>
             {onSignOut && (
@@ -435,14 +455,8 @@ export default function CandidateSidebar({
                 type="button"
                 onClick={onSignOut}
                 style={styles.signOutBtn}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "rgba(255,255,255,0.08)";
-                  e.currentTarget.style.color = "white";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "rgba(255,255,255,0.03)";
-                  e.currentTarget.style.color = "rgba(255,255,255,0.75)";
-                }}
+                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.08)"; e.currentTarget.style.color = "white"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.03)"; e.currentTarget.style.color = "rgba(255,255,255,0.75)"; }}
               >
                 <Icon.Logout />
                 <span>Sign Out</span>
@@ -450,10 +464,7 @@ export default function CandidateSidebar({
             )}
           </>
         ) : (
-          <div
-            style={styles.avatar}
-            title={`${userName}${userEmail ? " — " + userEmail : ""}`}
-          >
+          <div style={styles.avatar} title={`${userName}${userEmail ? " — " + userEmail : ""}`}>
             {initials(userName)}
           </div>
         )}
@@ -470,201 +481,63 @@ const styles = {
     display: "flex",
     flexDirection: "column",
     height: "100%",
-    background:
-      "linear-gradient(180deg, #0a1929 0%, #0f172a 55%, #1a237e 100%)",
+    background: "linear-gradient(180deg, #0a1929 0%, #0f172a 55%, #1a237e 100%)",
     color: "white",
     boxShadow: "4px 0 24px rgba(0,0,0,0.18)",
     transition: "width 200ms ease",
     overflow: "hidden",
   },
   brand: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderBottom: "1px solid rgba(255,255,255,0.06)",
-    minHeight: 68,
-    gap: 8,
+    display: "flex", alignItems: "center", justifyContent: "space-between",
+    borderBottom: "1px solid rgba(255,255,255,0.06)", minHeight: 68, gap: 8,
   },
   brandMark: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    background: "rgba(255,255,255,0.06)",
-    border: "1px solid rgba(255,255,255,0.08)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
+    width: 36, height: 36, borderRadius: 10,
+    background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.08)",
+    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
   },
-  brandTitle: {
-    fontSize: 13,
-    fontWeight: 700,
-    letterSpacing: "0.12em",
-    color: "white",
-  },
-  brandSub: {
-    fontSize: 10,
-    color: "rgba(255,255,255,0.45)",
-    letterSpacing: "0.04em",
-    marginTop: 2,
-  },
+  brandTitle: { fontSize: 13, fontWeight: 700, letterSpacing: "0.12em", color: "white" },
+  brandSub: { fontSize: 10, color: "rgba(255,255,255,0.45)", letterSpacing: "0.04em", marginTop: 2 },
   closeBtn: {
-    background: "rgba(255,255,255,0.06)",
-    border: "1px solid rgba(255,255,255,0.1)",
-    color: "white",
-    width: 36,
-    height: 36,
-    borderRadius: 8,
-    cursor: "pointer",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 0,
-    flexShrink: 0,
+    background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)",
+    color: "white", width: 36, height: 36, borderRadius: 8, cursor: "pointer",
+    display: "flex", alignItems: "center", justifyContent: "center", padding: 0, flexShrink: 0,
   },
-  nav: {
-    flex: 1,
-    overflowY: "auto",
-    padding: "12px 0",
-    display: "flex",
-    flexDirection: "column",
-    gap: 18,
-  },
-  navSection: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 2,
-    padding: "0 10px",
-  },
-  navSectionLabel: {
-    fontSize: 10,
-    fontWeight: 700,
-    letterSpacing: "0.1em",
-    color: "rgba(255,255,255,0.35)",
-    padding: "8px 10px 6px",
-  },
+  nav: { flex: 1, overflowY: "auto", padding: "12px 0", display: "flex", flexDirection: "column", gap: 18 },
+  navSection: { display: "flex", flexDirection: "column", gap: 2, padding: "0 10px" },
+  navSectionLabel: { fontSize: 10, fontWeight: 700, letterSpacing: "0.1em", color: "rgba(255,255,255,0.35)", padding: "8px 10px 6px" },
   navItem: {
-    position: "relative",
-    display: "flex",
-    alignItems: "center",
-    gap: 12,
-    padding: "10px 12px",
-    borderRadius: 10,
-    textDecoration: "none",
-    transition: "background 150ms ease",
-    overflow: "hidden",
-    minHeight: 42,
+    position: "relative", display: "flex", alignItems: "center", gap: 12,
+    padding: "10px 12px", borderRadius: 10, textDecoration: "none",
+    transition: "background 150ms ease", overflow: "hidden", minHeight: 42,
   },
-  navIcon: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    width: 20,
-    transition: "color 150ms ease",
-  },
-  navLabel: {
-    fontSize: 13.5,
-    fontWeight: 500,
-    letterSpacing: "0.01em",
-    whiteSpace: "nowrap",
-    flex: 1,
-    transition: "color 150ms ease",
-  },
-  countBadge: {
-    fontSize: 11,
-    fontWeight: 700,
-    padding: "2px 8px",
-    borderRadius: 50,
-    flexShrink: 0,
-    minWidth: 22,
-    textAlign: "center",
-    transition: "all 150ms ease",
-  },
+  navIcon: { display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, width: 20, transition: "color 150ms ease" },
+  navLabel: { fontSize: 13.5, fontWeight: 500, letterSpacing: "0.01em", whiteSpace: "nowrap", flex: 1, transition: "color 150ms ease" },
+  countBadge: { fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 50, flexShrink: 0, minWidth: 22, textAlign: "center", transition: "all 150ms ease" },
+  statusTag: { fontSize: 9.5, fontWeight: 700, padding: "2px 6px", borderRadius: 4, flexShrink: 0, textTransform: "uppercase", letterSpacing: "0.04em" },
   soonTag: {
-    fontSize: 9,
-    fontWeight: 700,
-    letterSpacing: "0.05em",
-    textTransform: "uppercase",
-    color: "rgba(255,215,0,0.85)",
-    background: "rgba(255,215,0,0.1)",
-    border: "1px solid rgba(255,215,0,0.2)",
-    padding: "2px 6px",
-    borderRadius: 4,
+    fontSize: 9, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase",
+    color: "rgba(255,215,0,0.85)", background: "rgba(255,215,0,0.1)",
+    border: "1px solid rgba(255,215,0,0.2)", padding: "2px 6px", borderRadius: 4,
   },
-  activeBar: {
-    position: "absolute",
-    left: 0,
-    top: 8,
-    bottom: 8,
-    width: 3,
-    background: "#ffd700",
-    borderRadius: "0 3px 3px 0",
-  },
-  userBlock: {
-    borderTop: "1px solid rgba(255,255,255,0.06)",
-    display: "flex",
-    flexDirection: "column",
-    gap: 10,
-    background: "rgba(0,0,0,0.18)",
-  },
-  userRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: 10,
-    minWidth: 0,
-  },
+  activeBar: { position: "absolute", left: 0, top: 8, bottom: 8, width: 3, background: "#ffd700", borderRadius: "0 3px 3px 0" },
+  userBlock: { borderTop: "1px solid rgba(255,255,255,0.06)", display: "flex", flexDirection: "column", gap: 10, background: "rgba(0,0,0,0.18)" },
+  userRow: { display: "flex", alignItems: "center", gap: 10, minWidth: 0 },
   avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: "50%",
+    width: 36, height: 36, borderRadius: "50%",
     background: "linear-gradient(135deg, #6366f1, #4f46e5)",
-    color: "white",
-    fontWeight: 700,
-    fontSize: 13,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    boxShadow: "0 2px 8px rgba(79, 70, 229, 0.4)",
-    letterSpacing: "0.02em",
+    color: "white", fontWeight: 700, fontSize: 13,
+    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+    boxShadow: "0 2px 8px rgba(79, 70, 229, 0.4)", letterSpacing: "0.02em",
   },
-  userMeta: {
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-    flex: 1,
-  },
-  userName: {
-    fontSize: 13,
-    fontWeight: 600,
-    color: "white",
-    whiteSpace: "nowrap",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-  },
-  userEmail: {
-    fontSize: 11,
-    color: "rgba(255,255,255,0.45)",
-    whiteSpace: "nowrap",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    marginTop: 1,
-  },
+  userMeta: { display: "flex", flexDirection: "column", minWidth: 0, flex: 1 },
+  userName: { fontSize: 13, fontWeight: 600, color: "white", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  userEmail: { fontSize: 11, color: "rgba(255,255,255,0.45)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: 1 },
   signOutBtn: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    padding: "9px 12px",
-    background: "rgba(255,255,255,0.03)",
-    color: "rgba(255,255,255,0.75)",
-    border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: 8,
-    fontSize: 12.5,
-    fontWeight: 500,
-    cursor: "pointer",
-    fontFamily: "inherit",
-    transition: "all 150ms ease",
+    display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+    padding: "9px 12px", background: "rgba(255,255,255,0.03)",
+    color: "rgba(255,255,255,0.75)", border: "1px solid rgba(255,255,255,0.08)",
+    borderRadius: 8, fontSize: 12.5, fontWeight: 500, cursor: "pointer",
+    fontFamily: "inherit", transition: "all 150ms ease",
   },
 };
