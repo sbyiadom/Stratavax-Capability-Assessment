@@ -1,21 +1,16 @@
 // components/SupervisorContactCard.js
-// Shows the candidate's linked supervisor (name + email + mailto unlock).
-// If no supervisor is linked (or the API fails), falls back to a compact
-// "Contact Stratavax admin" card so the candidate always has a working path.
-// Always renders an element with id="supervisor-contact-card" so the
-// NextActionCard's scroll-to behaviour has a target.
+// Renders ONLY when a real supervisor is linked to the candidate.
+// No admin fallback card (that was cluttering the dashboard).
+// The "Request unlock" button opens /support?category=unlock — the
+// candidate submits a request through the support flow, which routes
+// it to the right inbox.
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/router";
 import { supabase } from "../supabase/client";
 
-const ADMIN_EMAIL = "stratavaxadmin@gmail.com";
-
-function buildMailto({ to, subject, body }) {
-  if (!to) return null;
-  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-}
-
-export default function SupervisorContactCard({ candidateName = "Candidate" }) {
+export default function SupervisorContactCard() {
+  const router = useRouter();
   const [supervisor, setSupervisor] = useState(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -42,42 +37,32 @@ export default function SupervisorContactCard({ candidateName = "Candidate" }) {
     return () => { cancelled = true; };
   }, []);
 
-  if (!loaded) {
-    return <section id="supervisor-contact-card" style={styles.wrap} aria-label="Your supervisor" />;
-  }
+  if (!loaded || !supervisor) return null;
 
-  const hasSupervisor = !!supervisor;
-  const displayName = hasSupervisor ? (supervisor.full_name || "Your supervisor") : "Stratavax Support";
-  const displayEmail = hasSupervisor ? supervisor.email : ADMIN_EMAIL;
-  const initial = (displayName || "S").charAt(0).toUpperCase();
-
-  const mailto = buildMailto({
-    to: displayEmail,
-    subject: "Assessment unlock request",
-    body:
-      `Hi ${hasSupervisor ? (supervisor.full_name || "there") : "Stratavax team"},\n\n` +
-      `I'd like to request that my assessments be unlocked so I can continue.\n\n` +
-      `Thank you,\n${candidateName || "Candidate"}`,
-  });
+  const initial = (supervisor.full_name || "S").charAt(0).toUpperCase();
 
   return (
-    <section id="supervisor-contact-card" style={styles.wrap} aria-label={hasSupervisor ? "Your supervisor" : "Support contact"}>
+    <section style={styles.wrap} aria-label="Your supervisor">
       <div style={styles.left}>
         <div style={styles.avatar} aria-hidden="true">{initial}</div>
         <div style={styles.text}>
-          <div style={styles.eyebrow}>{hasSupervisor ? "YOUR SUPERVISOR" : "SUPPORT"}</div>
-          <div style={styles.name}>{displayName}</div>
-          {displayEmail && (
-            <a href={`mailto:${displayEmail}`} style={styles.email}>{displayEmail}</a>
+          <div style={styles.eyebrow}>YOUR SUPERVISOR</div>
+          <div style={styles.name}>{supervisor.full_name}</div>
+          {supervisor.email && (
+            <a href={`mailto:${supervisor.email}`} style={styles.email}>
+              {supervisor.email}
+            </a>
           )}
         </div>
       </div>
       <div style={styles.right}>
-        {mailto ? (
-          <a href={mailto} style={styles.button} title="Opens your email client">Request unlock</a>
-        ) : (
-          <span style={styles.noEmail}>No email on file</span>
-        )}
+        <button
+          type="button"
+          onClick={() => router.push("/support?category=unlock")}
+          style={styles.button}
+        >
+          Request unlock
+        </button>
       </div>
     </section>
   );
@@ -92,6 +77,5 @@ const styles = {
   name: { fontSize: 13.5, fontWeight: 700, color: "#0a1929", lineHeight: 1.2, marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   email: { fontSize: 12, color: "#4f46e5", textDecoration: "none", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   right: { display: "flex", alignItems: "center", gap: 10, flexShrink: 0 },
-  button: { display: "inline-block", padding: "8px 16px", borderRadius: 9, background: "linear-gradient(135deg,#6366f1,#4f46e5)", color: "white", fontSize: 12.5, fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap", boxShadow: "0 4px 14px rgba(79,70,229,0.35)" },
-  noEmail: { fontSize: 12, color: "#94a3b8", fontWeight: 600 },
+  button: { padding: "9px 18px", borderRadius: 9, background: "linear-gradient(135deg,#6366f1,#4f46e5)", color: "white", fontSize: 12.5, fontWeight: 700, cursor: "pointer", border: "none", fontFamily: "inherit", whiteSpace: "nowrap", boxShadow: "0 4px 14px rgba(79,70,229,0.35)" },
 };
