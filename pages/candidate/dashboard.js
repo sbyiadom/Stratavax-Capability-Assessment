@@ -6,7 +6,6 @@ import Head from "next/head";
 import { useRequireAuth } from "../../utils/requireAuth";
 import { supabase } from "../../supabase/client";
 import CandidateSidebar, { MobileMenuButton } from "../../components/CandidateSidebar";
-import NextActionCard from "../../components/NextActionCard";
 import SupervisorContactCard from "../../components/SupervisorContactCard";
 import DeadlineBanner from "../../components/DeadlineBanner";
 import NotificationsBell from "../../components/NotificationsBell";
@@ -341,6 +340,20 @@ export default function CandidateDashboard() {
               </div>
             </div>
             <div style={styles.topBarRight}>
+              {stats.blocked > 0 && stats.ready === 0 && stats.inProgress === 0 && (
+                <button
+                  type="button"
+                  aria-label="Request assessment unlock"
+                  title="Request assessment unlock"
+                  onClick={() => router.push("/support?category=unlock")}
+                  style={styles.requestIconBtn}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M5 12h14M13 6l6 6-6 6" />
+                  </svg>
+                </button>
+              )}
               <NotificationsBell />
               <Link href="/candidate/profile" style={styles.profileChip}>
                 <span style={styles.profileChipAvatar}>{userName.charAt(0).toUpperCase()}</span>
@@ -358,7 +371,7 @@ export default function CandidateDashboard() {
               <p style={styles.welcomeText}>
                 {stats.ready + stats.inProgress > 0
                   ? "Pick up where you left off or start a new assessment below."
-                  : "All assessments are currently blocked. Contact your supervisor to unlock them."}
+                  : "All assessments are currently blocked. Use the request icon above to ask for an unlock."}
               </p>
             </div>
             <div style={styles.progressRing}>
@@ -377,13 +390,6 @@ export default function CandidateDashboard() {
               </div>
             </div>
           </section>
-
-          <NextActionCard
-            assessments={assessments}
-            selfStatus={selfAssessmentStatus}
-            onStart={handleStartAssessment}
-            onStartSelf={() => router.push("/candidate/self-assessment/start")}
-          />
 
           <SupervisorContactCard />
 
@@ -753,6 +759,7 @@ const styles = {
   breadcrumb: { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#94a3b8", marginTop: 2 },
   breadcrumbSep: { color: "#cbd5e1" },
   breadcrumbActive: { color: "#334155", fontWeight: 500 },
+  requestIconBtn: { width: 38, height: 38, borderRadius: 10, background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.30)", color: "#b45309", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 },
   profileChip: { display: "flex", alignItems: "center", gap: 8, padding: "6px 14px 6px 6px", background: "rgba(10,25,41,0.04)", border: "1px solid rgba(10,25,41,0.06)", borderRadius: 50, textDecoration: "none", color: "#0a1929", fontSize: 13, fontWeight: 500 },
   profileChipAvatar: { width: 28, height: 28, borderRadius: "50%", background: "linear-gradient(135deg,#6366f1,#4f46e5)", color: "white", fontWeight: 700, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center" },
   profileChipName: { maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
