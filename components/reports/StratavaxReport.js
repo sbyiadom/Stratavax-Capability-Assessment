@@ -1,911 +1,799 @@
-// components/reports/StratavaxReport.js
-// Redesigned: 5 zones (Header · Snapshot · Summary · Tabbed Findings · How to Read)
-// Each fact appears once. Self-assessment path untouched.
-import React, { useState, useEffect } from 'react';
-import { supabase } from '../../supabase/client';
-import CompetencyReport from './CompetencyReport';
-import SelfAssessmentReflectionView from './SelfAssessmentReflectionView';
-import {
-  getBandKey,
-  pickNarrative,
-  getSectionDefinition,
-} from '../../utils/sectionNarratives';
-import { resolveRiskLevel } from '../../utils/resolveRiskLevel';
-import {
-  getClassificationDetailsFromPercentage,
-  calculateResultScore,
-  PERFORMANCE_BANDS,
-  toNumber,
-} from '../../utils/scoring';
+// components/reports/CompetencyReport.js
+// Phase 6 — Competency Reports
+// Phase 6.5 — Renders the top-level narrative when present.
+// Updated: adds opt-in `compact` prop to hide per-row discrimination tags
+// and per-row cohort meta (keeps the hatched bar & header cohort meta).
+//
+// Pure presentational component.
+// Consumes the payload shape from /api/reports/competency-summary or
+// /api/assessment-report/[resultId] (via competencySummary).
+//
+// Two modes:
+//   mode="single" → per-candidate profile with cohort band + narrative
+//   mode="rollup" → per-assessment aggregate table
+//
+// No data fetching. No side effects.
+
+import React from 'react';
 
 // ============================================================
-// HELPERS (unchanged)
+// CONSTANTS
 // ============================================================
-function formatTime(seconds) {
-  if (!seconds || seconds <= 0) return '00:00:00';
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+const CLASSIFICATION_COLORS = {
+  'Exceptional':          { bg: '#dcfce7', fg: '#166534', bar: '#16a34a' },
+  'Strong Performer':     { bg: '#dbeafe', fg: '#1e40af', bar: '#2563eb' },
+  'Capable Contributor':  { bg: '#e2e8f0', fg: '#334155', bar: '#64748b' },
+  'Developing':           { bg: '#fef3c7', fg: '#92400e', bar: '#f59e0b' },
+  'At Risk':              { bg: '#fee2e2', fg: '#991b1b', bar: '#dc2626' },
+  'High Risk':            { bg: '#fecaca', fg: '#7f1d1d', bar: '#991b1b' },
+};
+
+const DISCRIMINATION_UI = {
+  low:      { label: 'Low discrimination',      bg: '#fef3c7', fg: '#92400e', tip: 'This competency is not separating candidates — consider reviewing the questions.' },
+  moderate: { label: 'Moderate discrimination', bg: '#e0f2fe', fg: '#075985', tip: 'This competency shows some spread across candidates.' },
+  good:     { label: 'Good discrimination',     bg: '#dcfce7', fg: '#166534', tip: 'This competency clearly separates candidates.' },
+};
+
+const SPREAD_COLORS = {
+  wide:     { bg: '#fee2e2', fg: '#991b1b', label: 'Uneven profile' },
+  moderate: { bg: '#e0f2fe', fg: '#075985', label: 'Mixed profile' },
+  narrow:   { bg: '#dcfce7', fg: '#166534', label: 'Even profile' },
+};
+
+function safeNumber(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
 }
 
-function formatAvgTime(seconds) {
-  if (!seconds || seconds <= 0) return '0s';
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  const minutes = Math.floor(seconds / 60);
-  const secs = Math.round(seconds % 60);
-  return `${minutes}m ${secs}s`;
+function fmtPct(value) {
+  if (value === null || value === undefined) return '—';
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  const rounded = Math.round(n * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
 }
 
-function extractBehavioralMatrix(report) {
-  if (!report) return null;
-  const reportData = report.report_data || report || {};
-  let proctoringData = reportData.proctoring || report.proctoring_data || null;
-  if (!proctoringData) return null;
-  const summary = proctoringData.summary || proctoringData;
-  const totalSeconds = summary.duration || 0;
-  const totalDurationFormatted = formatTime(totalSeconds);
-  const totalQuestions = reportData.totalQuestions || report.totalQuestions || 10;
-  const avgTimePerQuestion = totalSeconds > 0 ? formatAvgTime(totalSeconds / totalQuestions) : '0s';
-  return {
-    totalTime: totalDurationFormatted,
-    avgTimePerQuestion,
-    answerChanges: summary.answerChanges || 0,
-    tabSwitches: summary.tabSwitches || 0,
-    violations: summary.totalViolations || 0,
-    copyPasteAttempts: summary.copyPasteAttempts || 0,
-    rightClickAttempts: summary.rightClickAttempts || 0,
-    riskLevel: summary.riskLevel || 'Low Risk',
-    riskScore: summary.riskScore || 0,
-    externalUrlsVisited: summary.externalUrlsVisited || 0,
-    externalUrls: Array.isArray(proctoringData.externalUrls) ? proctoringData.externalUrls : [],
-    riskFactors: proctoringData.riskFactors || [],
-    flags: {
-      violations: summary.totalViolations || 0,
-      tabSwitches: summary.tabSwitches || 0,
-      answerChanges: summary.answerChanges || 0
-    },
-    _raw: proctoringData
+function classificationStyle(classification) {
+  return CLASSIFICATION_COLORS[classification] || {
+    bg: '#f1f5f9', fg: '#475569', bar: '#94a3b8',
   };
 }
 
-function safeNumber(value, fallback = 0) { return toNumber(value, fallback); }
-function safeText(value, fallback = '') { return (value === null || value === undefined) ? fallback : String(value); }
-function safeArray(value) { return Array.isArray(value) ? value : []; }
-function getLevelLabel(score) { return getClassificationDetailsFromPercentage(score).label; }
-function getLevelColor(score) { return getClassificationDetailsFromPercentage(score).color; }
-
-function formatDate(dateString) {
-  if (!dateString) return 'N/A';
-  try { return new Date(dateString).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }); }
-  catch { return 'N/A'; }
-}
-function formatDateTime(dateString) {
-  if (!dateString) return 'N/A';
-  try {
-    const d = new Date(dateString);
-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-      + ' at ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-  } catch { return 'N/A'; }
+function discriminationStyle(level) {
+  return DISCRIMINATION_UI[level] || null;
 }
 
-// Canonical band table (reused, not re-declared). PERFORMANCE_BANDS is
-// already ordered lowest→highest; getBandDefinitions reverses for display.
-function getBandDefinitions() {
-  return PERFORMANCE_BANDS.map((band) => ({
-    key: band.key,
-    label: band.label,
-    range: band.max >= 100 ? `${band.min}% and above` : `${band.min}–${Math.floor(band.max)}%`,
-    description: band.description,
-    color: band.color,
-    bg: band.bg,
-  })).reverse();
-}
-
-function detectReportType(result, assessment) {
-  const typeCode = assessment?.assessment_type?.code || assessment?.assessmentType?.code || assessment?.type_code || result?.assessment_type_code || result?.assessmentTypeCode || null;
-  if (typeCode) {
-    if (typeCode === 'cognitive') return 'cognitive';
-    if (typeCode === 'performance') return 'performance';
-    if (typeCode === 'behavioral' || typeCode === 'cultural') return 'behavioral';
-    return 'behavioral';
-  }
-  const title = String(assessment?.title || result?.assessmentName || '').toLowerCase();
-  if (title.includes('cognitive')) return 'cognitive';
-  if (title.includes('performance')) return 'performance';
-  if (title.includes('behavioral') || title.includes('cultural')) return 'behavioral';
-  return 'behavioral';
+function spreadStyle(signal) {
+  return SPREAD_COLORS[signal] || null;
 }
 
 // ============================================================
-// STYLES — existing keys preserved; a few new keys appended.
+// STYLES
 // ============================================================
 const styles = {
-  container: { maxWidth: '1200px', margin: '0 auto', padding: '20px', fontFamily: 'system-ui, -apple-system, sans-serif' },
-  loadingContainer: { textAlign: 'center', padding: '40px', color: '#64748b' },
-  header: { background: 'linear-gradient(135deg, #0b2a4e 0%, #1b4a7a 100%)', borderRadius: '12px', padding: '24px 30px', color: 'white', marginBottom: '24px' },
-  title: { fontSize: '24px', fontWeight: '700', margin: '0 0 16px 0' },
-  headerGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px 20px', fontSize: '14px' },
-  headerMetaRow: { gridColumn: '1 / -1', display: 'flex', gap: '24px', flexWrap: 'wrap', fontSize: '12px', color: 'rgba(255,255,255,0.65)', marginTop: '8px', borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: '12px' },
-  label: { opacity: 0.7, marginRight: '4px' },
-  value: { fontWeight: '500' },
-  statsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' },
-  statCard: { background: 'white', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', border: '1px solid #eef2f7', textAlign: 'center', display: 'flex', flexDirection: 'column', justifyContent: 'center' },
-  statValue: { fontSize: '26px', fontWeight: '800', color: '#0b2a4e', lineHeight: 1.1 },
-  statValueSmall: { fontSize: '20px', fontWeight: '700', color: '#0b2a4e', lineHeight: 1.15 },
-  statLabel: { fontSize: '12px', color: '#64748b', marginTop: '6px', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 },
-  statSub: { fontSize: '12px', color: '#94a3b8', marginTop: '4px' },
-  statBadge: { display: 'inline-block', padding: '2px 12px', borderRadius: '12px', fontSize: '12px', fontWeight: '600', marginTop: '8px' },
-  section: { marginBottom: '28px' },
-  sectionTitle: { fontSize: '20px', fontWeight: '600', color: '#0b2a4e', margin: '0 0 12px 0' },
-  sectionSubtitle: { fontSize: '14px', color: '#64748b', margin: '0 0 16px 0' },
-  summaryBox: { background: '#f8fafc', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7' },
-  summaryText: { fontSize: '15px', lineHeight: '1.7', color: '#1a202c', margin: 0 },
-  disclaimer: { background: '#eff6ff', padding: '14px 20px', borderRadius: '10px', border: '1px solid #bfdbfe', fontSize: '13px', color: '#1e40af', lineHeight: 1.6, marginTop: '12px' },
-  bandPanel: { background: '#f8fafc', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7', marginTop: '16px' },
-  bandPanelTitle: { fontSize: '14px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 4px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
-  bandPanelSub: { fontSize: '13px', color: '#64748b', margin: '0 0 14px 0' },
-  bandGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '10px' },
-  bandRow: { display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '10px 12px', borderRadius: '8px', background: 'white', border: '1px solid #eef2f7' },
-  bandChip: { display: 'inline-block', padding: '3px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: '700', whiteSpace: 'nowrap', flexShrink: 0 },
-  bandText: { fontSize: '13px', color: '#334155', lineHeight: 1.5 },
-  bandRange: { fontSize: '12px', color: '#94a3b8', fontWeight: '500' },
-  splitGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' },
-  splitCard: { background: 'white', padding: '18px 22px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
-  splitCardTitle: { fontSize: '13px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 4px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
-  splitCardSub: { fontSize: '12px', color: '#64748b', margin: '0 0 12px 0' },
-  splitList: { margin: 0, padding: 0, listStyle: 'none' },
-  splitItem: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #f1f5f9', fontSize: '14px' },
-  splitItemName: { color: '#1e293b', fontWeight: '500' },
-  splitItemScore: { fontWeight: '700', fontSize: '15px' },
-  splitEmpty: { fontSize: '13px', color: '#94a3b8', fontStyle: 'italic', margin: 0 },
-  sectionCardGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '18px' },
-  sectionCard: { background: 'white', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', overflow: 'hidden' },
-  sectionCardHeader: { padding: '18px 22px 14px 22px', borderBottom: '1px solid #f1f5f9' },
-  sectionCardTopRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '10px' },
-  sectionCardName: { fontSize: '16px', fontWeight: '700', color: '#0f172a', margin: 0 },
-  sectionCardScore: { fontSize: '24px', fontWeight: '800', lineHeight: 1 },
-  sectionCardBand: { fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: '4px' },
-  // Unified 8px progress bar (was 6px) — same style everywhere
-  sectionCardBar: { height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginTop: '12px' },
-  sectionCardBarFill: { height: '100%', borderRadius: '4px', transition: 'width 0.5s ease' },
-  sectionCardMeta: { fontSize: '12px', color: '#94a3b8', marginTop: '8px', fontFamily: 'monospace' },
-  sectionCardBody: { padding: '16px 22px 20px 22px' },
-  sectionCardLabel: { fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.06em', color: '#94a3b8', marginBottom: '6px', marginTop: 0, display: 'block' },
-  sectionCardDefinition: { fontSize: '13px', color: '#64748b', lineHeight: 1.6, margin: '0 0 14px 0', fontStyle: 'italic' },
-  sectionCardSummary: { fontSize: '14px', color: '#1e293b', lineHeight: 1.65, margin: '0 0 14px 0' },
-  sectionCardImplication: { fontSize: '13px', color: '#334155', lineHeight: 1.6, margin: 0, padding: '12px 14px', background: '#f8fafc', borderRadius: '8px', borderLeft: '3px solid #6366f1' },
-  recommendationGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' },
-  recommendationCard: { background: 'white', padding: '16px 20px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
-  recommendationHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' },
-  recommendationNumber: { fontSize: '14px', fontWeight: '600', color: '#1a202c' },
-  recommendationPriority: { fontSize: '12px', fontWeight: '600', padding: '2px 12px', borderRadius: '12px', backgroundColor: '#f1f5f9', color: '#475569' },
-  recommendationText: { fontSize: '14px', lineHeight: '1.6', color: '#334155', margin: '0 0 6px 0' },
-  recommendationAction: { fontSize: '13px', color: '#475569', margin: '0 0 4px 0' },
-  recommendationImpact: { fontSize: '13px', color: '#475569', margin: 0 },
-  emptyState: { background: '#f8fafc', padding: '30px', borderRadius: '12px', textAlign: 'center', border: '1px solid #eef2f7' },
-  emptyStateSub: { fontSize: '14px', color: '#64748b', marginTop: '8px' },
-  behavioralSection: { padding: '20px', background: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0' },
-  behavioralStats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', marginBottom: '16px' },
-  behavioralStat: { background: 'white', padding: '12px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', textAlign: 'center' },
-  behavioralLabel: { display: 'block', fontSize: '11px', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '4px' },
-  behavioralValue: { fontSize: '18px', fontWeight: '700', color: '#0a1929' },
-  riskBadge: { display: 'inline-block', padding: '4px 12px', borderRadius: '12px', fontSize: '13px', fontWeight: '600' },
-  riskSummary: { padding: '12px 16px', background: 'white', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '12px', fontSize: '14px', color: '#475569' },
-  behavioralCommentary: { marginTop: '16px', padding: '16px', background: 'white', borderRadius: '8px', border: '1px solid #e2e8f0' },
-  commentaryTitle: { fontSize: '15px', fontWeight: '600', color: '#0a1929', margin: '0 0 12px 0', paddingBottom: '8px', borderBottom: '1px solid #e2e8f0' },
-  commentaryMetrics: { display: 'flex', flexDirection: 'column', gap: '8px' },
-  commentaryItem: { display: 'flex', alignItems: 'flex-start', gap: '8px', padding: '6px 0', borderBottom: '1px solid #f8fafc' },
-  commentaryLabel: { fontWeight: '600', color: '#475569', minWidth: '120px', fontSize: '13px', flexShrink: 0 },
-  commentaryText: { fontSize: '13px', color: '#1a202c', lineHeight: '1.5' },
-  recommendationBox: { marginTop: '12px', padding: '12px 16px', background: '#fef3c7', borderRadius: '8px', border: '1px solid #fcd34d' },
-  recommendationTitle2: { fontSize: '13px', fontWeight: '600', color: '#92400e', margin: '0 0 6px 0' },
-  recommendationList: { margin: '0', paddingLeft: '20px', fontSize: '13px', color: '#78350f' },
-  cleanCommentary: { marginTop: '12px', padding: '12px 16px', background: '#dcfce7', borderRadius: '8px', border: '1px solid #bbf7d0', fontSize: '13px', color: '#166534' },
-  noBehavioralData: { textAlign: 'center', padding: '30px 20px', color: '#64748b' },
-  noBehavioralSubtext: { fontSize: '13px', color: '#94a3b8', marginTop: '8px' },
-  loadingBehavioral: { textAlign: 'center', padding: '20px', color: '#64748b' },
-  performanceSplit: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' },
-  performanceBlock: { background: 'white', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
-  performanceBlockTitle: { fontSize: '15px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 6px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
-  performanceBlockSub: { fontSize: '13px', color: '#64748b', margin: '0 0 14px 0', lineHeight: 1.5 },
-  performanceBlockValue: { fontSize: '32px', fontWeight: '800', color: '#0b2a4e', lineHeight: 1.1, marginBottom: '4px' },
-  performanceBlockCaption: { fontSize: '13px', color: '#64748b', marginBottom: '10px' },
-  performanceBlockBar: { height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '10px' },
-  performanceBlockBarFill: { height: '100%', borderRadius: '4px', transition: 'width 0.5s ease' },
+  wrapper: {
+    background: '#ffffff',
+    border: '1px solid #e2e8f0',
+    borderRadius: '12px',
+    padding: '20px 24px',
+    marginTop: '24px',
+    fontFamily: 'system-ui, -apple-system, sans-serif',
+  },
+  header: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: '16px',
+    marginBottom: '16px',
+    paddingBottom: '12px',
+    borderBottom: '2px solid #e2e8f0',
+    flexWrap: 'wrap',
+  },
+  title: {
+    fontSize: '18px',
+    fontWeight: 700,
+    color: '#0b2a4e',
+    margin: 0,
+  },
+  subtitle: {
+    fontSize: '13px',
+    color: '#64748b',
+    marginTop: '4px',
+  },
+  headerMeta: {
+    fontSize: '12px',
+    color: '#64748b',
+    textAlign: 'right',
+    lineHeight: 1.5,
+  },
 
-  // NEW — tab bar, tab panels, collapsible, back-pill (unused if page owns back)
-  tabBar: { display: 'flex', gap: '4px', borderBottom: '1px solid #e2e8f0', marginBottom: '20px', flexWrap: 'wrap' },
-  tabButton: (active) => ({
-    padding: '10px 20px', border: 'none', background: 'transparent', cursor: 'pointer',
-    fontSize: '14px', fontWeight: active ? 700 : 500,
-    color: active ? '#2563EB' : '#64748b',
-    borderBottom: active ? '3px solid #2563EB' : '3px solid transparent',
-    marginBottom: '-1px',
-  }),
-  collapsible: { background: 'white', border: '1px solid #eef2f7', borderRadius: '12px', padding: '0', marginTop: '8px', overflow: 'hidden' },
-  collapsibleHeader: { width: '100%', textAlign: 'left', padding: '18px 24px', background: 'white', border: 'none', cursor: 'pointer', fontSize: '16px', fontWeight: 600, color: '#0b2a4e', display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
-  collapsibleBody: { padding: '0 24px 24px 24px' },
+  // ---------- NARRATIVE ----------
+  narrativeBox: {
+    background: '#f8fafc',
+    border: '1px solid #e2e8f0',
+    borderRadius: '10px',
+    padding: '16px 20px',
+    marginBottom: '20px',
+  },
+  narrativeHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '12px',
+    marginBottom: '10px',
+    flexWrap: 'wrap',
+  },
+  narrativeTitle: {
+    fontSize: '13px',
+    fontWeight: 700,
+    color: '#0b2a4e',
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+    margin: 0,
+  },
+  spreadBadge: {
+    display: 'inline-block',
+    padding: '3px 10px',
+    borderRadius: '12px',
+    fontSize: '11px',
+    fontWeight: 700,
+    letterSpacing: '0.02em',
+  },
+  narrativeText: {
+    fontSize: '14px',
+    lineHeight: 1.7,
+    color: '#1e293b',
+    margin: '0 0 12px 0',
+  },
+  supervisorBox: {
+    background: '#eef4ff',
+    border: '1px solid #c7d9f5',
+    borderRadius: '8px',
+    padding: '10px 14px',
+  },
+  supervisorLabel: {
+    fontSize: '11px',
+    fontWeight: 700,
+    color: '#1d4ed8',
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+    marginBottom: '4px',
+    display: 'block',
+  },
+  supervisorText: {
+    fontSize: '13px',
+    lineHeight: 1.6,
+    color: '#1e293b',
+    margin: 0,
+  },
+
+  emptyState: {
+    background: '#f8fafc',
+    border: '1px solid #e2e8f0',
+    borderRadius: '10px',
+    padding: '20px 24px',
+    color: '#475569',
+  },
+  emptyTitle: {
+    fontSize: '14px',
+    fontWeight: 600,
+    color: '#334155',
+    margin: '0 0 6px 0',
+  },
+  emptyText: {
+    fontSize: '13px',
+    lineHeight: 1.6,
+    color: '#64748b',
+    margin: 0,
+  },
+
+  // ---------- SINGLE MODE ----------
+  singleRow: {
+    padding: '14px 0',
+    borderBottom: '1px solid #f1f5f9',
+  },
+  singleRowLast: {
+    padding: '14px 0 0 0',
+  },
+  singleRowHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: '12px',
+    marginBottom: '8px',
+    flexWrap: 'wrap',
+  },
+  singleName: {
+    fontSize: '14px',
+    fontWeight: 600,
+    color: '#0f172a',
+  },
+  singleCategory: {
+    fontSize: '11px',
+    color: '#94a3b8',
+    marginLeft: '8px',
+    fontWeight: 500,
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+  },
+  singleRight: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '10px',
+    flexWrap: 'wrap',
+  },
+  singleScore: {
+    fontSize: '16px',
+    fontWeight: 700,
+    color: '#0f172a',
+    minWidth: '56px',
+    textAlign: 'right',
+  },
+  classificationBadge: {
+    display: 'inline-block',
+    padding: '3px 10px',
+    borderRadius: '12px',
+    fontSize: '11px',
+    fontWeight: 600,
+    letterSpacing: '0.02em',
+  },
+  bandTrack: {
+    position: 'relative',
+    height: '14px', // Muted from 24px so it doesn't compete visually with the 8px score bars
+    background: '#f1f5f9',
+    borderRadius: '6px',
+    overflow: 'hidden',
+    marginTop: '4px',
+  },
+  bandFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    borderRadius: '6px',
+    background: '#e0f2fe',
+    border: '1px solid #bae6fd',
+  },
+  bandFillLow: {
+    background: 'repeating-linear-gradient(45deg, #fef3c7, #fef3c7 6px, #fde68a 6px, #fde68a 12px)',
+    border: '1px solid #fcd34d',
+  },
+  bandMarker: {
+    position: 'absolute',
+    top: '-2px',
+    bottom: '-2px',
+    width: '3px',
+    background: '#0b2a4e',
+    borderRadius: '2px',
+    boxShadow: '0 0 0 2px rgba(255,255,255,0.9)',
+  },
+  bandMarkerDot: {
+    position: 'absolute',
+    top: '50%',
+    width: '10px',
+    height: '10px',
+    borderRadius: '50%',
+    background: '#0b2a4e',
+    transform: 'translate(-50%, -50%)',
+    border: '2px solid #ffffff',
+    boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
+    zIndex: 3,
+  },
+  bandLabels: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    fontSize: '10px',
+    color: '#94a3b8',
+    marginTop: '2px',
+  },
+  bandMeta: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    fontSize: '11px',
+    color: '#64748b',
+    marginTop: '6px',
+    flexWrap: 'wrap',
+    gap: '8px',
+  },
+  discriminationTag: {
+    display: 'inline-block',
+    padding: '2px 8px',
+    borderRadius: '10px',
+    fontSize: '10px',
+    fontWeight: 600,
+    letterSpacing: '0.02em',
+  },
+  cohortMetaText: {
+    fontSize: '11px',
+    color: '#94a3b8',
+  },
+
+  // ---------- ROLLUP MODE ----------
+  table: {
+    width: '100%',
+    borderCollapse: 'collapse',
+    fontSize: '13px',
+  },
+  th: {
+    textAlign: 'left',
+    padding: '10px 12px',
+    background: '#f8fafc',
+    color: '#475569',
+    fontWeight: 600,
+    fontSize: '11px',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    borderBottom: '2px solid #e2e8f0',
+    whiteSpace: 'nowrap',
+  },
+  thNumeric: {
+    textAlign: 'right',
+  },
+  td: {
+    padding: '12px',
+    borderBottom: '1px solid #f1f5f9',
+    verticalAlign: 'middle',
+    color: '#1e293b',
+  },
+  tdNumeric: {
+    textAlign: 'right',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  rollupName: {
+    fontSize: '13px',
+    fontWeight: 600,
+    color: '#0f172a',
+  },
+  rollupCategory: {
+    fontSize: '11px',
+    color: '#94a3b8',
+    display: 'block',
+    marginTop: '2px',
+  },
+  classificationBar: {
+    display: 'flex',
+    height: '8px',
+    borderRadius: '4px',
+    overflow: 'hidden',
+    background: '#f1f5f9',
+    marginTop: '6px',
+    minWidth: '140px',
+  },
+  classificationSeg: {
+    height: '100%',
+  },
+  distributionLegend: {
+    display: 'flex',
+    gap: '10px',
+    flexWrap: 'wrap',
+    fontSize: '10px',
+    color: '#64748b',
+    marginTop: '8px',
+  },
+  legendDot: {
+    display: 'inline-block',
+    width: '8px',
+    height: '8px',
+    borderRadius: '2px',
+    marginRight: '4px',
+    verticalAlign: 'middle',
+  },
+  statCell: {
+    fontSize: '13px',
+    color: '#334155',
+    fontVariantNumeric: 'tabular-nums',
+  },
+  statCellMuted: {
+    fontSize: '12px',
+    color: '#64748b',
+  },
+
+  note: {
+    marginTop: '16px',
+    padding: '10px 14px',
+    background: '#f8fafc',
+    border: '1px solid #e2e8f0',
+    borderRadius: '8px',
+    fontSize: '12px',
+    color: '#64748b',
+    lineHeight: 1.6,
+  },
 };
 
 // ============================================================
-// COMPONENT
+// NARRATIVE BLOCK
 // ============================================================
-export default function StratavaxReport({
-  result,
-  candidate,
-  assessment,
-  onBack,
-  behavioralMatrix: propBehavioralMatrix,
-  loadingBehavioral: propLoadingBehavioral
-}) {
-  const [localBehavioralMatrix, setLocalBehavioralMatrix] = useState(null);
-  const [localLoadingBehavioral, setLocalLoadingBehavioral] = useState(false);
-  const [activeTab, setActiveTab] = useState('overview');
-  const [showHowToRead, setShowHowToRead] = useState(false);
-  const [hasFetched, setHasFetched] = useState(false);
+function NarrativeBlock({ narrative }) {
+  if (!narrative || typeof narrative !== 'object') return null;
 
-  const reportData = result?.report_data || result || {};
+  const paragraph = narrative.paragraph || narrative.spreadSummary || '';
+  const supervisor = narrative.supervisorImplication || '';
+  const signal = narrative.signal || 'moderate';
+  const spread = spreadStyle(signal);
 
-  // Self-assessment reflection — dedicated view, untouched.
-  if (reportData?.mode === 'self') {
-    return (
-      <SelfAssessmentReflectionView
-        reportData={reportData}
-        candidate={candidate}
-        assessment={assessment}
-        onBack={onBack}
-      />
-    );
-  }
-
-  const extractedMatrix = extractBehavioralMatrix(result || reportData);
-  const behavioralMatrix = extractedMatrix ?? propBehavioralMatrix ?? localBehavioralMatrix ?? null;
-  const loadingBehavioral = propLoadingBehavioral ?? localLoadingBehavioral ?? false;
-  const hasBehavioralData = behavioralMatrix !== null && behavioralMatrix !== undefined && typeof behavioralMatrix === 'object' && Object.keys(behavioralMatrix).length > 0;
-
-  const getBehavioralValue = (key, fallback = '0') => {
-    if (!hasBehavioralData) return fallback;
-    const value = behavioralMatrix[key];
-    if (value === null || value === undefined) return fallback;
-    return value;
-  };
-
-  useEffect(() => {
-    if (extractedMatrix || propBehavioralMatrix) return;
-    if (hasFetched) return;
-    const resultId = result?.id || result?.result_id;
-    if (resultId) fetchBehavioralMatrix(resultId);
-  }, [result?.id, result?.result_id, extractedMatrix, propBehavioralMatrix, hasFetched]);
-
-  const fetchBehavioralMatrix = async (id) => {
-    try {
-      setLocalLoadingBehavioral(true);
-      const { data: session } = await supabase.auth.getSession();
-      const token = session?.session?.access_token;
-      if (!token) { setLocalLoadingBehavioral(false); return; }
-      const response = await fetch(`/api/assessment/behavioral-matrix?resultId=${id}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      const data = await response.json();
-      if (data.success) {
-        const matrix = data.behavioralMatrix || data.matrixData || data.data || data.result;
-        if (matrix) setLocalBehavioralMatrix(matrix);
-      }
-    } catch (error) {
-      console.error('Error fetching behavioral matrix:', error);
-    } finally {
-      setLocalLoadingBehavioral(false);
-      setHasFetched(true);
-    }
-  };
-
-  if (!result) {
-    return (
-      <div style={styles.loadingContainer}>
-        <p>No report data available.</p>
-      </div>
-    );
-  }
-
-  // ----- data derivation (unchanged) -----
-  const rawCategoryScores = reportData.categoryScores ?? reportData.category_scores ?? [];
-  const categoryScoresArray = Array.isArray(rawCategoryScores)
-    ? rawCategoryScores
-    : rawCategoryScores && typeof rawCategoryScores === 'object'
-      ? Object.entries(rawCategoryScores).map(([category, value]) => ({
-          category,
-          ...(value && typeof value === 'object' ? value : { percentage: value })
-        }))
-      : [];
-
-  const getCategoryName = (item) => {
-    if (!item) return '';
-    return String(
-      item.category ?? item.name ?? item.categoryName ?? item.category_name ??
-      item.label ?? item.title ?? item.area ?? item.dimension ?? ''
-    ).trim();
-  };
-  const getCategoryPercentage = (item) => {
-    if (!item) return 0;
-    if (item.percentage !== undefined && item.percentage !== null) return Math.round(Number(item.percentage));
-    const earned = safeNumber(item.score ?? item.earned, NaN);
-    const maximum = safeNumber(item.maxScore ?? item.max_score ?? item.max ?? item.maxPossible ?? item.total, NaN);
-    if (Number.isFinite(earned) && Number.isFinite(maximum) && maximum > 0) return Math.round((earned / maximum) * 100);
-    return 0;
-  };
-
-  const normalizedCategoryScores = categoryScoresArray
-    .map((item) => ({
-      ...item,
-      category: getCategoryName(item),
-      name: getCategoryName(item),
-      percentage: getCategoryPercentage(item)
-    }))
-    .filter((item) => item.category && item.category !== '');
-
-  const sortedSections = [...normalizedCategoryScores].sort((a, b) => (a.percentage || 0) - (b.percentage || 0));
-  const strengths = normalizedCategoryScores.filter(item => item.percentage >= 75).sort((a, b) => b.percentage - a.percentage);
-  const weaknesses = normalizedCategoryScores.filter(item => item.percentage < 65).sort((a, b) => a.percentage - b.percentage);
-  const recommendations = safeArray(result.recommendations || []);
-
-  const scoreInfo = calculateResultScore(result);
-  const overallScore = scoreInfo.percentage;
-
-  const riskLevel = safeText(resolveRiskLevel(result, reportData, reportData?.proctoring || result?.proctoring_data), 'Not available');
-  const candidateName = safeText(candidate?.full_name || result.candidateName || 'Candidate');
-  const candidateEmail = safeText(candidate?.email || result.candidateEmail || '');
-  const assessmentName = safeText(assessment?.title || result.assessmentName || 'Assessment');
-  const completedAt = result.completed_at || result.completedAt || null;
-
-  const reportType = detectReportType(result, assessment);
-  const isCognitive = reportType === 'cognitive';
-  const isPerformance = reportType === 'performance';
-
-  const narrativeSeed = `${candidate?.id || candidate?.user_id || result?.user_id || 'candidate'}:${result?.id || result?.result_id || 'result'}`;
-
-  const getSectionNarratives = (sectionName, percentage) => {
-    const band = getBandKey(percentage);
-    const summary = pickNarrative(sectionName, band, narrativeSeed, 'summary');
-    const implication = pickNarrative(sectionName, band, narrativeSeed, 'implication');
-    const definition = getSectionDefinition(sectionName);
-    return { band, summary, implication, definition };
-  };
-
-  const generateExecutiveSummary = () => {
-    const strengthNames = strengths.slice(0, 3).map(s => s.category || s.name || '');
-    const weaknessNames = weaknesses.slice(0, 2).map(w => w.category || w.name || '');
-    let summary = '';
-    if (isCognitive) {
-      const sorted = [...normalizedCategoryScores].sort((a, b) => b.percentage - a.percentage);
-      const top = sorted[0];
-      const bottom = sorted[sorted.length - 1];
-      summary = `${candidateName} completed the ${assessmentName} with an overall score of ${Math.round(overallScore)}%. `;
-      if (top) summary += `Highest section: ${top.category} at ${Math.round(top.percentage)}%. `;
-      if (bottom && bottom !== top) summary += `Lowest section: ${bottom.category} at ${Math.round(bottom.percentage)}%. `;
-      summary += `This assessment measures reasoning capacity across verbal, numerical, abstract, and logical domains. Results reflect relative performance at a point in time.`;
-      return summary;
-    }
-    if (overallScore >= 75) summary = `${candidateName} completed the ${assessmentName} with a score of ${Math.round(overallScore)}%, indicating strong overall performance. `;
-    else if (overallScore >= 65) summary = `${candidateName} completed the ${assessmentName} with a score of ${Math.round(overallScore)}%, indicating adequate overall performance with room for growth. `;
-    else if (overallScore >= 55) summary = `${candidateName} completed the ${assessmentName} with a score of ${Math.round(overallScore)}%, indicating developing capability with clear opportunities for improvement. `;
-    else summary = `${candidateName} completed the ${assessmentName} with a score of ${Math.round(overallScore)}%, indicating significant development opportunities. `;
-    if (strengthNames.length > 0 && strengthNames[0]) {
-      const topStrengths = strengthNames.filter(n => n && n !== 'Unknown').join(', ');
-      if (topStrengths) summary += `Key strengths include ${topStrengths}. `;
-    } else summary += `No dominant strength areas were identified above the current threshold. `;
-    if (weaknessNames.length > 0 && weaknessNames[0]) {
-      const topWeaknesses = weaknessNames.filter(n => n && n !== 'Unknown').join(' and ');
-      if (topWeaknesses) summary += `Development opportunities include ${topWeaknesses}. `;
-    } else summary += `No major development areas were identified below the current threshold. `;
-    if (overallScore >= 75) summary += `This profile suggests strong potential for professional growth and increased responsibility.`;
-    else if (overallScore >= 65) summary += `With targeted development and practical application, the candidate can strengthen their overall capability.`;
-    else if (overallScore >= 55) summary += `Structured development and focused practice will help build a stronger foundation for professional growth.`;
-    else summary += `Immediate intervention and comprehensive development are recommended in the identified areas.`;
-    return summary;
-  };
-
-  const getProfileShape = () => {
-    if (normalizedCategoryScores.length < 2) return null;
-    const percentages = normalizedCategoryScores.map(s => s.percentage);
-    const spread = Math.max(...percentages) - Math.min(...percentages);
-    if (spread <= 8) return { label: 'Flat profile', note: 'performance is consistent across sections' };
-    if (spread <= 20) return { label: 'Moderately varied profile', note: 'some sections are stronger than others' };
-    return { label: 'Spiky profile', note: 'performance varies significantly across sections' };
-  };
-
-  const bandDefs = getBandDefinitions();
-  const profileShape = getProfileShape();
-  const hasBothStrengthsAndDev = strengths.length > 0 && weaknesses.length > 0;
-
-  // ----- behavioural section renderer (unchanged content, one-line prose replaces "Behavioral flags") -----
-  const renderBehavioralSection = () => {
-    if (loadingBehavioral) return <div style={styles.loadingBehavioral}><p>Loading behavioral data...</p></div>;
-    if (!hasBehavioralData) {
-      return (
-        <div style={styles.noBehavioralData}>
-          <p>No behavioral data is available for this assessment.</p>
-          <p style={styles.noBehavioralSubtext}>Behavioral data (tab switches, violations, answer changes, etc.) is only tracked for assessments completed after the behavioral tracking feature was implemented.</p>
-        </div>
-      );
-    }
-    const totalTime = getBehavioralValue('totalTime', '00:00:00');
-    const avgTimePerQuestion = getBehavioralValue('avgTimePerQuestion', '0s');
-    const answerChanges = getBehavioralValue('answerChanges', 0);
-    const tabSwitches = getBehavioralValue('tabSwitches', 0);
-    const violations = getBehavioralValue('violations', 0);
-    const copyPasteAttempts = getBehavioralValue('copyPasteAttempts', 0);
-    const rightClickAttempts = getBehavioralValue('rightClickAttempts', 0);
-    const riskLevelValue = getBehavioralValue('riskLevel', 'Low Risk');
-    const riskFactors = getBehavioralValue('riskFactors', []);
-    const normalizedRisk = String(riskLevelValue || '').toLowerCase();
-    const isHighRisk = normalizedRisk === 'high' || normalizedRisk === 'high risk';
-    const isMediumRisk = normalizedRisk === 'medium' || normalizedRisk === 'medium risk';
-
-    return (
-      <>
-        <div style={styles.behavioralStats}>
-          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Total Time</span><span style={styles.behavioralValue}>{totalTime}</span></div>
-          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Avg Time per Question</span><span style={styles.behavioralValue}>{avgTimePerQuestion}</span></div>
-          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Answer Changes</span><span style={styles.behavioralValue}>{answerChanges}</span></div>
-          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Tab Switches</span><span style={styles.behavioralValue}>{tabSwitches}</span></div>
-          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Violations</span><span style={styles.behavioralValue}>{violations}</span></div>
-          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Copy/Paste Attempts</span><span style={styles.behavioralValue}>{copyPasteAttempts}</span></div>
-          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Right-Click Attempts</span><span style={styles.behavioralValue}>{rightClickAttempts}</span></div>
-          <div style={styles.behavioralStat}>
-            <span style={styles.behavioralLabel}>Risk Level</span>
-            <span style={{ ...styles.riskBadge, background: isHighRisk ? '#fee2e2' : isMediumRisk ? '#fef3c7' : '#dcfce7', color: isHighRisk ? '#991b1b' : isMediumRisk ? '#92400e' : '#166534' }}>
-              {typeof riskLevelValue === 'string' ? riskLevelValue.charAt(0).toUpperCase() + riskLevelValue.slice(1) : 'Low Risk'}
-            </span>
-          </div>
-        </div>
-
-        {/* One-line integrity prose (replaces the "Behavioural flags:" sentence and the top callout) */}
-        <div style={styles.riskSummary}>
-          <p style={{ margin: 0 }}>
-            Integrity summary: risk level <strong>{String(riskLevelValue)}</strong> · {violations} violation(s), {tabSwitches} tab switch(es), {answerChanges} answer change(s).
-            {Array.isArray(riskFactors) && riskFactors.length > 0 && (
-              <span style={{ fontSize: '13px', color: '#64748b' }}> Risk factors: {riskFactors.join(', ')}.</span>
-            )}
-          </p>
-        </div>
-
-        {/* Integrity checklist — the single interpretation of the indicators */}
-        <div style={styles.behavioralCommentary}>
-          <h4 style={styles.commentaryTitle}>Assessment Integrity Analysis</h4>
-          <div style={styles.commentaryMetrics}>
-            <div style={styles.commentaryItem}>
-              <span style={styles.commentaryLabel}>Tab Switches:</span>
-              <span style={styles.commentaryText}>
-                {tabSwitches === 0 ? '✅ No tab switching detected. Candidate maintained focus on the assessment.'
-                  : tabSwitches <= 5 ? `⚠️ Minimal tab switching (${tabSwitches}). Consistent with brief distraction; unlikely to affect validity.`
-                  : tabSwitches <= 20 ? `⚠️ Moderate tab switching (${tabSwitches}). Worth noting, but not automatically concerning.`
-                  : `❌ High tab switching (${tabSwitches}). This may indicate repeated external reference.`}
-              </span>
-            </div>
-            <div style={styles.commentaryItem}>
-              <span style={styles.commentaryLabel}>Violations:</span>
-              <span style={styles.commentaryText}>
-                {violations === 0 ? '✅ No rule violations detected. Candidate followed all assessment guidelines.'
-                  : violations <= 10 ? `⚠️ Minor violations (${violations}). Typically corresponds to right-click attempts or accidental keystrokes.`
-                  : violations <= 30 ? `⚠️ Moderate violations (${violations}). Review recommended before treating the score as authoritative.`
-                  : `❌ High violations (${violations}). Assessment validity should be reviewed.`}
-              </span>
-            </div>
-            <div style={styles.commentaryItem}>
-              <span style={styles.commentaryLabel}>Answer Changes:</span>
-              <span style={styles.commentaryText}>
-                {answerChanges === 0 ? '✅ No answer changes. Candidate was confident in their responses.'
-                  : answerChanges <= 5 ? `⚠️ Few answer changes (${answerChanges}). Normal deliberation behaviour.`
-                  : answerChanges <= 15 ? `⚠️ Several answer changes (${answerChanges}). May indicate uncertainty on those questions.`
-                  : `❌ Many answer changes (${answerChanges}). May indicate guessing or low confidence.`}
-              </span>
-            </div>
-            <div style={styles.commentaryItem}>
-              <span style={styles.commentaryLabel}>Copy/Paste:</span>
-              <span style={styles.commentaryText}>
-                {copyPasteAttempts === 0 ? '✅ No copy/paste attempts detected.'
-                  : copyPasteAttempts <= 3 ? `⚠️ Few copy/paste attempts (${copyPasteAttempts}). Likely accidental.`
-                  : `❌ Repeated copy/paste attempts (${copyPasteAttempts}). Review recommended.`}
-              </span>
-            </div>
-            <div style={styles.commentaryItem}>
-              <span style={styles.commentaryLabel}>Right-Click:</span>
-              <span style={styles.commentaryText}>
-                {rightClickAttempts === 0 ? '✅ No right-click attempts detected.'
-                  : rightClickAttempts <= 10 ? `⚠️ Some right-click attempts (${rightClickAttempts}). Typically habitual rather than intentional.`
-                  : `❌ Frequent right-click attempts (${rightClickAttempts}). Habitual or intentional — worth noting.`}
-              </span>
-            </div>
-          </div>
-          {(violations > 10 || tabSwitches > 20 || answerChanges > 15 || copyPasteAttempts > 3) ? (
-            <div style={styles.recommendationBox}>
-              <h5 style={styles.recommendationTitle2}>Recommendations</h5>
-              <ul style={styles.recommendationList}>
-                {tabSwitches > 50 && <li>Consider invalidating the assessment due to excessive tab switching.</li>}
-                {violations > 30 && <li>Assessment validity should be reviewed before relying on the score.</li>}
-                {tabSwitches > 20 && tabSwitches <= 50 && <li>Follow-up interview recommended to discuss potential external reference use.</li>}
-                {violations > 10 && violations <= 30 && <li>Review specific flagged behaviours with the candidate before treating the score as authoritative.</li>}
-                {answerChanges > 15 && <li>Review questions with multiple changes for potential ambiguity.</li>}
-                {copyPasteAttempts > 3 && <li>Review copy/paste events — may indicate attempted external sourcing.</li>}
-              </ul>
-            </div>
-          ) : (
-            <div style={styles.cleanCommentary}>
-              No concerning behavioural patterns detected at the threshold required for review. The candidate completed the assessment within expected behavioural norms.
-            </div>
-          )}
-        </div>
-      </>
-    );
-  };
-
-  // ----- performance split (unchanged; KPI-area only) -----
-  const renderPerformanceSplit = () => {
-    const poSections = ['Achievement Orientation','Initiative','Persistence','Self-Management','Goal Setting','Quality Standards','Learning Orientation','Professional Reliability'];
-    const baSections = ['Productivity & Efficiency','Quality & Effectiveness','Goal Achievement','Employee Engagement','Financial & Operational Performance'];
-    const poScores = normalizedCategoryScores.filter(c => poSections.includes(c.category));
-    const baScores = normalizedCategoryScores.filter(c => baSections.includes(c.category));
-    const poEarned = poScores.reduce((s, c) => s + safeNumber(c.score ?? c.earned ?? 0), 0);
-    const poMax = poScores.reduce((s, c) => s + safeNumber(c.maxScore ?? c.max ?? 0), 0);
-    const poPct = poMax > 0 ? Math.round((poEarned / poMax) * 100) : 0;
-    const baEarned = baScores.reduce((s, c) => s + safeNumber(c.score ?? c.earned ?? 0), 0);
-    const baMax = baScores.reduce((s, c) => s + safeNumber(c.maxScore ?? c.max ?? 0), 0);
-    const baPct = baMax > 0 ? Math.round((baEarned / baMax) * 100) : 0;
-    return (
-      <div style={styles.performanceSplit}>
-        <div style={styles.performanceBlock}>
-          <div style={styles.performanceBlockTitle}>Performance Orientation</div>
-          <p style={styles.performanceBlockSub}>Behavioural disposition — how the candidate approaches goals, work, and self-management. Scenario-based.</p>
-          <div style={{ ...styles.performanceBlockValue, color: getLevelColor(poPct) }}>{poPct}%</div>
-          <div style={styles.performanceBlockCaption}>{poScores.length} sections · {poMax > 0 ? `${Math.round(poEarned)} / ${Math.round(poMax)} points` : 'no data'}</div>
-          <div style={styles.performanceBlockBar}><div style={{ ...styles.performanceBlockBarFill, width: poPct + '%', backgroundColor: getLevelColor(poPct) }} /></div>
-          <div style={{ fontSize: '12px', color: '#64748b' }}>{getLevelLabel(poPct)}</div>
-        </div>
-        <div style={styles.performanceBlock}>
-          <div style={styles.performanceBlockTitle}>Business Acumen</div>
-          <p style={styles.performanceBlockSub}>Operational knowledge — understanding of business metrics, quality, engagement, and financial performance.</p>
-          <div style={{ ...styles.performanceBlockValue, color: getLevelColor(baPct) }}>{baPct}%</div>
-          <div style={styles.performanceBlockCaption}>{baScores.length} sections · {baMax > 0 ? `${Math.round(baEarned)} / ${Math.round(baMax)} points` : 'no data'}</div>
-          <div style={styles.performanceBlockBar}><div style={{ ...styles.performanceBlockBarFill, width: baPct + '%', backgroundColor: getLevelColor(baPct) }} /></div>
-          <div style={{ fontSize: '12px', color: '#64748b' }}>{getLevelLabel(baPct)}</div>
-        </div>
-      </div>
-    );
-  };
-
-  // ----- section card (single source of per-section definition/summary/implication) -----
-  const renderSectionCard = (section, index) => {
-    const name = section.category;
-    const percentage = section.percentage;
-    const maxScore = safeNumber(section.maxScore || section.max || 0);
-    const earnedScore = safeNumber(section.score || section.earned || 0);
-    const { summary, implication, definition } = getSectionNarratives(name, percentage);
-    const bandLabel = getLevelLabel(percentage);
-    const color = getLevelColor(percentage);
-    return (
-      <div key={index} style={styles.sectionCard} data-print-card>
-        <div style={styles.sectionCardHeader}>
-          <div style={styles.sectionCardTopRow}>
-            <h3 style={styles.sectionCardName}>{name}</h3>
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ ...styles.sectionCardScore, color }}>{Math.round(percentage)}%</div>
-              <div style={{ ...styles.sectionCardBand, color }}>{bandLabel}</div>
-            </div>
-          </div>
-          <div style={styles.sectionCardBar}>
-            <div style={{ ...styles.sectionCardBarFill, width: Math.min(percentage, 100) + '%', backgroundColor: color }} />
-          </div>
-          {maxScore > 0 && <div style={styles.sectionCardMeta}>{Math.round(earnedScore)} of {Math.round(maxScore)} points</div>}
-        </div>
-        <div style={styles.sectionCardBody}>
-          <span style={styles.sectionCardLabel}>What this measures</span>
-          <p style={styles.sectionCardDefinition}>{definition}</p>
-          <span style={styles.sectionCardLabel}>What the score suggests</span>
-          <p style={styles.sectionCardSummary}>{summary}</p>
-          <span style={styles.sectionCardLabel}>Supervisor implication</span>
-          <p style={styles.sectionCardImplication}>{implication}</p>
-        </div>
-      </div>
-    );
-  };
-
-  const TABS = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'competencies', label: 'Competencies' },
-    { id: 'sections', label: 'Sections' },
-    { id: 'behaviour', label: 'Behaviour' },
-  ];
+  if (!paragraph && !supervisor) return null;
 
   return (
-    <div style={styles.container}>
-      <style>{`
-        @media print {
-          .no-print { display: none !important; }
-          .print-force-visible { display: block !important; }
-          .section-card-print, [data-print-card] { break-inside: avoid; page-break-inside: avoid; }
-          body { background: white; }
-        }
-      `}</style>
+    <div style={styles.narrativeBox}>
+      <div style={styles.narrativeHeader}>
+        <h4 style={styles.narrativeTitle}>Interpretation</h4>
+        {spread && (
+          <span
+            style={{
+              ...styles.spreadBadge,
+              background: spread.bg,
+              color: spread.fg,
+            }}
+          >
+            {spread.label}
+          </span>
+        )}
+      </div>
 
-      {/* ============ ZONE 1 — HEADER (candidate meta only; page owns back/email) ============ */}
-      <div style={styles.header}>
-        <h1 style={styles.title}>Assessment Report</h1>
-        <div style={styles.headerGrid}>
-          <div><span style={styles.label}>Candidate:</span> <span style={styles.value}>{candidateName}</span></div>
-          {candidateEmail && <div><span style={styles.label}>Email:</span> <span style={styles.value}>{candidateEmail}</span></div>}
-          <div><span style={styles.label}>Assessment:</span> <span style={styles.value}>{assessmentName}</span></div>
-          <div><span style={styles.label}>Completed:</span> <span style={styles.value}>{formatDate(completedAt)}</span></div>
-          <div><span style={styles.label}>{isCognitive ? 'Proctoring Risk:' : 'Risk Level:'}</span> <span style={styles.value}>{riskLevel}</span></div>
-          <div style={styles.headerMetaRow}>
-            <span>Report ID: {safeText(result?.id || result?.result_id || 'Not available')}</span>
-            <span>Generated: {formatDateTime(new Date().toISOString())}</span>
+      {paragraph && (
+        <p style={styles.narrativeText}>{paragraph}</p>
+      )}
+
+      {supervisor && (
+        <div style={styles.supervisorBox}>
+          <span style={styles.supervisorLabel}>Supervisor implication</span>
+          <p style={styles.supervisorText}>{supervisor}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// SINGLE MODE — one competency row with cohort band
+// ============================================================
+function SingleCompetencyRow({ competency, isLast, compact = false }) {
+  const name = competency?.name || 'Unknown competency';
+  const category = competency?.category || null;
+  const pct = safeNumber(competency?.percentage, 0);
+  const classification = competency?.classification || null;
+  const rawScore = safeNumber(competency?.rawScore, 0);
+  const maxPossible = safeNumber(competency?.maxPossible, 0);
+  const questionCount = safeNumber(competency?.questionCount, 0);
+
+  const cohort = competency?.cohort || {};
+  const cohortN = safeNumber(cohort?.n, 0);
+  const cohortMin = cohort?.min;
+  const cohortMax = cohort?.max;
+  const discrimination = cohort?.discrimination || null;
+
+  const clsStyle = classificationStyle(classification);
+  const discStyle = discriminationStyle(discrimination);
+
+  const hasBand = cohortN >= 2
+    && Number.isFinite(Number(cohortMin))
+    && Number.isFinite(Number(cohortMax))
+    && Number(cohortMax) > Number(cohortMin);
+
+  const bandLeft = hasBand ? Math.max(0, Math.min(100, Number(cohortMin))) : 0;
+  const bandRight = hasBand ? Math.max(0, Math.min(100, Number(cohortMax))) : 0;
+  const bandWidth = hasBand ? Math.max(0.5, bandRight - bandLeft) : 0;
+  const markerLeft = Math.max(0, Math.min(100, pct));
+
+  return (
+    <div style={isLast ? styles.singleRowLast : styles.singleRow}>
+      <div style={styles.singleRowHeader}>
+        <div>
+          <span style={styles.singleName}>{name}</span>
+          {category && <span style={styles.singleCategory}>{category}</span>}
+        </div>
+        <div style={styles.singleRight}>
+          <span style={styles.singleScore}>{fmtPct(pct)}</span>
+          {classification && (
+            <span
+              style={{
+                ...styles.classificationBadge,
+                background: clsStyle.bg,
+                color: clsStyle.fg,
+              }}
+            >
+              {classification}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {hasBand ? (
+        <>
+          <div style={styles.bandTrack}>
+            <div
+              style={{
+                ...styles.bandFill,
+                ...(discrimination === 'low' ? styles.bandFillLow : null),
+                left: `${bandLeft}%`,
+                width: `${bandWidth}%`,
+              }}
+            />
+            <div
+              style={{
+                ...styles.bandMarkerDot,
+                left: `${markerLeft}%`,
+              }}
+              title={`This candidate: ${fmtPct(pct)}`}
+            />
           </div>
-        </div>
-      </div>
-
-      {/* ============ ZONE 2 — SNAPSHOT (4 KPI cards, type-aware) ============ */}
-      <div style={styles.statsGrid}>
-        <div style={styles.statCard}>
-          <div style={styles.statValue}>{Math.round(overallScore)}%</div>
-          <div style={styles.statLabel}>Overall Score</div>
-          <div style={{ ...styles.statBadge, backgroundColor: getLevelColor(overallScore), color: '#fff' }}>{getLevelLabel(overallScore)}</div>
-        </div>
-        {isCognitive && (
-          <>
-            <div style={styles.statCard}><div style={styles.statValueSmall}>{normalizedCategoryScores.length}</div><div style={styles.statLabel}>Sections Assessed</div><div style={styles.statSub}>Across cognitive factors</div></div>
-            <div style={styles.statCard}>
-              <div style={{ ...styles.statValueSmall, color: '#0b2a4e' }}>{normalizedCategoryScores.length > 0 ? `${Math.round(Math.max(...normalizedCategoryScores.map(c => c.percentage)))}%` : '—'}</div>
-              <div style={styles.statLabel}>Highest Section</div>
-              <div style={styles.statSub}>{normalizedCategoryScores.length > 0 ? normalizedCategoryScores.reduce((a, b) => a.percentage > b.percentage ? a : b).category : '—'}</div>
-            </div>
-            <div style={styles.statCard}>
-              <div style={{ ...styles.statValueSmall, color: '#0b2a4e' }}>{normalizedCategoryScores.length > 0 ? `${Math.round(Math.min(...normalizedCategoryScores.map(c => c.percentage)))}%` : '—'}</div>
-              <div style={styles.statLabel}>Lowest Section</div>
-              <div style={styles.statSub}>{normalizedCategoryScores.length > 0 ? normalizedCategoryScores.reduce((a, b) => a.percentage < b.percentage ? a : b).category : '—'}</div>
-            </div>
-          </>
-        )}
-        {!isCognitive && !isPerformance && (
-          <>
-            <div style={styles.statCard}><div style={styles.statValueSmall}>{normalizedCategoryScores.length}</div><div style={styles.statLabel}>Sections Assessed</div><div style={styles.statSub}>Across competencies</div></div>
-            <div style={styles.statCard}><div style={{ ...styles.statValueSmall, color: '#2e7d32' }}>{strengths.length}</div><div style={styles.statLabel}>Strengths</div><div style={styles.statSub}>Sections at 75%+</div></div>
-            <div style={styles.statCard}><div style={{ ...styles.statValueSmall, color: '#c62828' }}>{weaknesses.length}</div><div style={styles.statLabel}>Development Areas</div><div style={styles.statSub}>Sections below 65%</div></div>
-          </>
-        )}
-        {isPerformance && (
-          <>
-            <div style={styles.statCard}><div style={styles.statValueSmall}>13</div><div style={styles.statLabel}>Sections</div><div style={styles.statSub}>8 orientation + 5 acumen</div></div>
-            <div style={styles.statCard}><div style={styles.statValueSmall}>Mixed</div><div style={styles.statLabel}>Scoring</div><div style={styles.statSub}>Forced-choice + single-select</div></div>
-          </>
-        )}
-      </div>
-
-      {isPerformance && (
-        <div style={styles.section}>
-          <h2 style={styles.sectionTitle}>Performance Profile</h2>
-          <p style={styles.sectionSubtitle}>This assessment combines two distinct measures. The scores below are separated so they can be interpreted independently.</p>
-          {renderPerformanceSplit()}
+          <div style={styles.bandLabels}>
+            <span>0%</span>
+            <span>100%</span>
+          </div>
+        </>
+      ) : (
+        <div style={styles.cohortMetaText}>
+          Cohort comparison unavailable (n&nbsp;=&nbsp;{cohortN}).
         </div>
       )}
 
-      {/* ============ ZONE 3 — EXECUTIVE SUMMARY (one paragraph) ============ */}
-      <div style={styles.section}>
-        <h2 style={styles.sectionTitle}>Executive Summary</h2>
-        <div style={styles.summaryBox}>
-          <p style={styles.summaryText}>{generateExecutiveSummary()}</p>
+      <div style={styles.bandMeta}>
+        <div>
+          <span style={styles.cohortMetaText}>
+            {rawScore} / {maxPossible} pts
+            {questionCount > 0 ? ` · ${questionCount} questions` : ''}
+            {!compact && hasBand ? ` · cohort n=${cohortN}` : ''}
+          </span>
         </div>
+        {!compact && discStyle && (
+          <span
+            style={{
+              ...styles.discriminationTag,
+              background: discStyle.bg,
+              color: discStyle.fg,
+            }}
+            title={discStyle.tip}
+          >
+            {discStyle.label}
+          </span>
+        )}
       </div>
+    </div>
+  );
+}
 
-      {/* ============ ZONE 4 — TABBED FINDINGS ============ */}
-      <div style={styles.section}>
-        <div style={styles.tabBar} role="tablist" className="no-print">
-          {TABS.map(t => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={activeTab === t.id}
-              onClick={() => setActiveTab(t.id)}
-              style={styles.tabButton(activeTab === t.id)}
-            >
-              {t.label}
-            </button>
+// ============================================================
+// ROLLUP MODE — one row per competency, aggregate stats
+// ============================================================
+function RollupRow({ competency, isLast }) {
+  const name = competency?.name || 'Unknown competency';
+  const category = competency?.category || null;
+  const n = safeNumber(competency?.n, 0);
+  const mean = competency?.mean;
+  const medianValue = competency?.median;
+  const min = competency?.min;
+  const max = competency?.max;
+  const stddev = competency?.stddev;
+  const discrimination = competency?.discrimination || null;
+  const counts = competency?.classificationCounts || {};
+
+  const discStyle = discriminationStyle(discrimination);
+
+  const order = [
+    'Exceptional',
+    'Strong Performer',
+    'Capable Contributor',
+    'Developing',
+    'At Risk',
+    'High Risk',
+  ];
+  const total = order.reduce((sum, key) => sum + safeNumber(counts[key], 0), 0);
+
+  const segments = order
+    .map((key) => ({
+      key,
+      count: safeNumber(counts[key], 0),
+      pct: total > 0 ? (safeNumber(counts[key], 0) / total) * 100 : 0,
+      color: CLASSIFICATION_COLORS[key]?.bar || '#94a3b8',
+    }))
+    .filter((s) => s.count > 0);
+
+  return (
+    <tr>
+      <td style={isLast ? { ...styles.td, borderBottom: 'none' } : styles.td}>
+        <div style={styles.rollupName}>{name}</div>
+        {category && <span style={styles.rollupCategory}>{category}</span>}
+        <div style={styles.classificationBar}>
+          {segments.map((s) => (
+            <div
+              key={s.key}
+              style={{
+                ...styles.classificationSeg,
+                width: `${s.pct}%`,
+                background: s.color,
+              }}
+              title={`${s.key}: ${s.count}`}
+            />
           ))}
         </div>
+      </td>
 
-        {/* Overview */}
-        {activeTab === 'overview' && (
-          <div>
-            <div style={styles.splitGrid}>
-              {hasBothStrengthsAndDev ? (
-                <>
-                  <div style={styles.splitCard}>
-                    <p style={styles.splitCardTitle}>Strengths</p>
-                    <p style={styles.splitCardSub}>Sections at or above 75%</p>
-                    <ul style={styles.splitList}>
-                      {strengths.map((s, i) => (
-                        <li key={i} style={styles.splitItem}>
-                          <span style={styles.splitItemName}>{s.category}</span>
-                          <span style={{ ...styles.splitItemScore, color: getLevelColor(s.percentage) }}>{Math.round(s.percentage)}%</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div style={styles.splitCard}>
-                    <p style={styles.splitCardTitle}>Development Areas</p>
-                    <p style={styles.splitCardSub}>Sections below 65%</p>
-                    <ul style={styles.splitList}>
-                      {weaknesses.map((w, i) => (
-                        <li key={i} style={styles.splitItem}>
-                          <span style={styles.splitItemName}>{w.category}</span>
-                          <span style={{ ...styles.splitItemScore, color: getLevelColor(w.percentage) }}>{Math.round(w.percentage)}%</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div style={styles.splitCard}>
-                    <p style={styles.splitCardTitle}>Strengths</p>
-                    <p style={styles.splitCardSub}>Sections at or above 75%</p>
-                    {strengths.length > 0 ? (
-                      <ul style={styles.splitList}>
-                        {strengths.map((s, i) => (
-                          <li key={i} style={styles.splitItem}>
-                            <span style={styles.splitItemName}>{s.category}</span>
-                            <span style={{ ...styles.splitItemScore, color: getLevelColor(s.percentage) }}>{Math.round(s.percentage)}%</span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : <p style={styles.splitEmpty}>No section reached the strength threshold (75%).</p>}
-                  </div>
-                  <div style={styles.splitCard}>
-                    <p style={styles.splitCardTitle}>Development Areas</p>
-                    <p style={styles.splitCardSub}>Sections below 65%</p>
-                    {weaknesses.length > 0 ? (
-                      <ul style={styles.splitList}>
-                        {weaknesses.map((w, i) => (
-                          <li key={i} style={styles.splitItem}>
-                            <span style={styles.splitItemName}>{w.category}</span>
-                            <span style={{ ...styles.splitItemScore, color: getLevelColor(w.percentage) }}>{Math.round(w.percentage)}%</span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : <p style={styles.splitEmpty}>No section fell below the development threshold (65%).</p>}
-                  </div>
-                </>
-              )}
-            </div>
+      <td style={{ ...styles.td, ...styles.tdNumeric }}>
+        <span style={styles.statCell}>{n}</span>
+      </td>
 
-            {profileShape && (
-              <div style={{ ...styles.disclaimer, marginTop: '16px' }}>
-                <strong>Profile shape:</strong> {profileShape.label} — {profileShape.note}.
-                {' '}Spread of {Math.round(Math.max(...normalizedCategoryScores.map(c => c.percentage)) - Math.min(...normalizedCategoryScores.map(c => c.percentage)))} points between highest and lowest section.
-              </div>
-            )}
+      <td style={{ ...styles.td, ...styles.tdNumeric }}>
+        <span style={styles.statCell}>{fmtPct(mean)}</span>
+        <div style={styles.statCellMuted}>
+          {fmtPct(medianValue)} median
+        </div>
+      </td>
 
-            {/* Real recommendations only; the placeholder empty-state is deleted */}
-            {recommendations.length > 0 && (
-              <div style={{ marginTop: '20px' }}>
-                <h3 style={{ ...styles.sectionTitle, fontSize: '16px', marginBottom: '12px' }}>Recommendations</h3>
-                <div style={styles.recommendationGrid}>
-                  {recommendations.map((rec, index) => (
-                    <div key={index} style={styles.recommendationCard}>
-                      <div style={styles.recommendationHeader}>
-                        <span style={styles.recommendationNumber}>{index + 1}</span>
-                        <span style={styles.recommendationPriority}>{rec.priority || 'Medium'} Priority</span>
-                      </div>
-                      <p style={styles.recommendationText}>{rec.recommendation || rec.text || rec.description || ''}</p>
-                      {rec.action && <p style={styles.recommendationAction}><strong>Action:</strong> {rec.action}</p>}
-                      {rec.impact && <p style={styles.recommendationImpact}><strong>Impact:</strong> {rec.impact}</p>}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+      <td style={{ ...styles.td, ...styles.tdNumeric }}>
+        <span style={styles.statCellMuted}>
+          {fmtPct(min)} – {fmtPct(max)}
+        </span>
+      </td>
+
+      <td style={{ ...styles.td, ...styles.tdNumeric }}>
+        <span style={styles.statCell}>{fmtPct(stddev)}</span>
+      </td>
+
+      <td style={styles.td}>
+        {discStyle && (
+          <span
+            style={{
+              ...styles.discriminationTag,
+              background: discStyle.bg,
+              color: discStyle.fg,
+            }}
+            title={discStyle.tip}
+          >
+            {discStyle.label}
+          </span>
         )}
+      </td>
+    </tr>
+  );
+}
 
-        {/* Competencies — CompetencyReport (competency-level implication) + per-section cards (section-level implication) */}
-        {activeTab === 'competencies' && (
+// ============================================================
+// MAIN COMPONENT
+// ============================================================
+export default function CompetencyReport({
+  mode = 'single',
+  data,
+  title,
+  subtitle,
+  emptyMessage,
+  compact = false,
+}) {
+  if (!data) {
+    return (
+      <div style={styles.wrapper}>
+        <div style={styles.header}>
           <div>
-            {result?.competencySummary && (
-              <CompetencyReport data={result.competencySummary} mode="single" title="Competency Profile" subtitle="Item-level competency breakdown. Each competency is scored against the full cohort that has taken this assessment." />
-            )}
-            {sortedSections.length > 0 && (
-              <>
-                <h3 style={{ ...styles.sectionTitle, fontSize: '16px', margin: '24px 0 8px' }}>Section Analysis</h3>
-                <p style={styles.sectionSubtitle}>What it measures, what the score suggests, and what the supervisor should consider. Ordered weakest-first.</p>
-                <div style={styles.sectionCardGrid}>
-                  {sortedSections.map((section, index) => renderSectionCard(section, index))}
-                </div>
-              </>
-            )}
+            <h3 style={styles.title}>{title || 'Competency Report'}</h3>
           </div>
-        )}
+        </div>
+        <div style={styles.emptyState}>
+          <p style={styles.emptyTitle}>Competency data not loaded</p>
+          <p style={styles.emptyText}>
+            The competency summary could not be retrieved for this view.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
-        {/* Sections — optional detail (rollup of section scores, no narrative repetition) */}
-        {activeTab === 'sections' && (
-          <div>
-            {sortedSections.length > 0 ? (
-              <div style={styles.sectionCardGrid}>
-                {sortedSections.map((section, index) => (
-                  <div key={index} style={styles.sectionCard}>
-                    <div style={styles.sectionCardHeader}>
-                      <div style={styles.sectionCardTopRow}>
-                        <h3 style={styles.sectionCardName}>{section.category}</h3>
-                        <div style={{ textAlign: 'right' }}>
-                          <div style={{ ...styles.sectionCardScore, color: getLevelColor(section.percentage) }}>{Math.round(section.percentage)}%</div>
-                          <div style={{ ...styles.sectionCardBand, color: getLevelColor(section.percentage) }}>{getLevelLabel(section.percentage)}</div>
-                        </div>
-                      </div>
-                      <div style={styles.sectionCardBar}>
-                        <div style={{ ...styles.sectionCardBarFill, width: Math.min(section.percentage, 100) + '%', backgroundColor: getLevelColor(section.percentage) }} />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div style={styles.emptyState}><p style={styles.emptyStateSub}>No section-level data available for this report.</p></div>
-            )}
-          </div>
-        )}
+  const competencies = Array.isArray(data.competencies) ? data.competencies : [];
+  const hasCompetencies = data.hasCompetencies !== false && competencies.length > 0;
+  const narrative = data.narrative || null;
 
-        {/* Behaviour — matrix grid + one-line prose + integrity checklist (merged) */}
-        {activeTab === 'behaviour' && (
+  if (!hasCompetencies) {
+    return (
+      <div style={styles.wrapper}>
+        <div style={styles.header}>
           <div>
-            <h3 style={{ ...styles.sectionTitle, fontSize: '16px', marginBottom: '12px' }}>Behavioural Matrix</h3>
-            {hasBehavioralData ? renderBehavioralSection() : (
-              <div style={styles.noBehavioralData}>
-                <p>No behavioral data is available for this assessment.</p>
-                <p style={styles.noBehavioralSubtext}>Behavioral data (tab switches, violations, answer changes, etc.) is only tracked for assessments completed after the behavioral tracking feature was implemented.</p>
-              </div>
-            )}
+            <h3 style={styles.title}>{title || 'Competency Report'}</h3>
+            {subtitle && <p style={styles.subtitle}>{subtitle}</p>}
           </div>
-        )}
+          <div style={styles.headerMeta}>
+            {mode === 'single' ? 'Single candidate' : 'Assessment rollup'}
+          </div>
+        </div>
+        <div style={styles.emptyState}>
+          <p style={styles.emptyTitle}>Competency scoring not available for this attempt</p>
+          <p style={styles.emptyText}>
+            {emptyMessage ||
+              data.message ||
+              'This assessment attempt does not have competency scores. ' +
+              'Competency data is generated for assessments completed under the current scoring engine.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const headerMetaSingle = mode === 'single'
+    ? `n = ${competencies[0]?.cohort?.n ?? '—'}`
+    : `n = ${data.candidateCount ?? '—'}`;
+
+  return (
+    <div style={styles.wrapper}>
+      <div style={styles.header}>
+        <div>
+          <h3 style={styles.title}>
+            {title || (mode === 'single' ? 'Competency Profile' : 'Competency Rollup')}
+          </h3>
+          {subtitle && <p style={styles.subtitle}>{subtitle}</p>}
+        </div>
+        <div style={styles.headerMeta}>
+          {mode === 'single' ? (
+            <>
+              <div>Competency profile</div>
+              <div>{headerMetaSingle} · cohort</div>
+            </>
+          ) : (
+            <>
+              <div>{data.assessmentTitle || 'Assessment'}</div>
+              <div>{data.candidateCount ?? 0} candidates · {competencies.length} competencies</div>
+            </>
+          )}
+        </div>
       </div>
 
-      {/* ============ ZONE 5 — HOW TO READ THIS REPORT (collapsible, default collapsed) ============ */}
-      <div style={styles.collapsible} className="no-print-collapsible">
-        <button
-          type="button"
-          onClick={() => setShowHowToRead(v => !v)}
-          style={styles.collapsibleHeader}
-          aria-expanded={showHowToRead}
-        >
-          <span>How to Read This Report</span>
-          <span>{showHowToRead ? '▲' : '▼'}</span>
-        </button>
-        {showHowToRead && (
-          <div style={styles.collapsibleBody}>
-            <p style={{ ...styles.sectionSubtitle, margin: '0 0 12px' }}>
-              Scores are <strong>criterion-referenced</strong> — they represent the proportion of available points the candidate earned. They are not normed against a reference population, so a score of 65% means the candidate demonstrated 65% of the assessed criteria, not that they outperformed 65% of a group.
-            </p>
-            <div style={styles.bandPanel}>
-              <p style={styles.bandPanelTitle}>Performance Bands</p>
-              <p style={styles.bandPanelSub}>Bands are applied consistently across every assessment on this platform.</p>
-              <div style={styles.bandGrid}>
-                {bandDefs.map(band => (
-                  <div key={band.key} style={styles.bandRow}>
-                    <span style={{ ...styles.bandChip, background: band.bg, color: band.color, border: `1px solid ${band.color}` }}>{band.label}</span>
-                    <div style={styles.bandText}>
-                      <div style={styles.bandRange}>{band.range}</div>
-                      {band.description}
-                    </div>
-                  </div>
+      {/* -------- SINGLE MODE -------- */}
+      {mode === 'single' && (
+        <div>
+          <NarrativeBlock narrative={narrative} />
+
+          {competencies.map((c, idx) => (
+            <SingleCompetencyRow
+              key={c.competencyId ?? idx}
+              competency={c}
+              isLast={idx === competencies.length - 1}
+              compact={compact}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* -------- ROLLUP MODE -------- */}
+      {mode === 'rollup' && (
+        <>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={styles.table}>
+              <thead>
+                <tr>
+                  <th style={styles.th}>Competency</th>
+                  <th style={{ ...styles.th, ...styles.thNumeric }}>n</th>
+                  <th style={{ ...styles.th, ...styles.thNumeric }}>Mean / Median</th>
+                  <th style={{ ...styles.th, ...styles.thNumeric }}>Range</th>
+                  <th style={{ ...styles.th, ...styles.thNumeric }}>Std Dev</th>
+                  <th style={styles.th}>Discrimination</th>
+                </tr>
+              </thead>
+              <tbody>
+                {competencies.map((c, idx) => (
+                  <RollupRow
+                    key={c.competencyId ?? idx}
+                    competency={c}
+                    isLast={idx === competencies.length - 1}
+                  />
                 ))}
-              </div>
-            </div>
-            {isCognitive && (
-              <div style={{ ...styles.disclaimer, marginTop: '12px' }}>
-                <strong>About this report:</strong> Cognitive ability assessment measures reasoning capacity at a point in time. It is a directional signal, not a diagnostic. Scores should be used alongside other evidence of capability (performance, portfolio, interviews), not in isolation.
-              </div>
-            )}
+              </tbody>
+            </table>
           </div>
-        )}
-      </div>
+
+          <div style={styles.distributionLegend}>
+            <span><span style={{ ...styles.legendDot, background: CLASSIFICATION_COLORS['Exceptional'].bar }} />Exceptional</span>
+            <span><span style={{ ...styles.legendDot, background: CLASSIFICATION_COLORS['Strong Performer'].bar }} />Strong Performer</span>
+            <span><span style={{ ...styles.legendDot, background: CLASSIFICATION_COLORS['Capable Contributor'].bar }} />Capable Contributor</span>
+            <span><span style={{ ...styles.legendDot, background: CLASSIFICATION_COLORS['Developing'].bar }} />Developing</span>
+            <span><span style={{ ...styles.legendDot, background: CLASSIFICATION_COLORS['At Risk'].bar }} />At Risk</span>
+            <span><span style={{ ...styles.legendDot, background: CLASSIFICATION_COLORS['High Risk'].bar }} />High Risk</span>
+          </div>
+
+          <div style={styles.note}>
+            <strong>Reading this table:</strong> Std Dev measures how widely scores are spread across
+            candidates. When Std Dev is below 5 points (flagged as “Low discrimination”), the
+            competency is not separating candidates — the questions for that competency may need
+            review. This is a signal about the <em>assessment</em>, not about any individual.
+          </div>
+        </>
+      )}
     </div>
   );
 }
