@@ -1,6 +1,8 @@
 // components/reports/CompetencyReport.js
 // Phase 6 — Competency Reports
 // Phase 6.5 — Renders the top-level narrative when present.
+// Updated: adds opt-in `compact` prop to hide per-row discrimination tags
+// and per-row cohort meta (keeps the hatched bar & header cohort meta).
 //
 // Pure presentational component.
 // Consumes the payload shape from /api/reports/competency-summary or
@@ -237,7 +239,7 @@ const styles = {
   },
   bandTrack: {
     position: 'relative',
-    height: '24px',
+    height: '14px', // Muted from 24px so it doesn't compete visually with the 8px score bars
     background: '#f1f5f9',
     borderRadius: '6px',
     overflow: 'hidden',
@@ -267,8 +269,8 @@ const styles = {
   bandMarkerDot: {
     position: 'absolute',
     top: '50%',
-    width: '12px',
-    height: '12px',
+    width: '10px',
+    height: '10px',
     borderRadius: '50%',
     background: '#0b2a4e',
     transform: 'translate(-50%, -50%)',
@@ -445,7 +447,7 @@ function NarrativeBlock({ narrative }) {
 // ============================================================
 // SINGLE MODE — one competency row with cohort band
 // ============================================================
-function SingleCompetencyRow({ competency, isLast }) {
+function SingleCompetencyRow({ competency, isLast, compact = false }) {
   const name = competency?.name || 'Unknown competency';
   const category = competency?.category || null;
   const pct = safeNumber(competency?.percentage, 0);
@@ -531,10 +533,10 @@ function SingleCompetencyRow({ competency, isLast }) {
           <span style={styles.cohortMetaText}>
             {rawScore} / {maxPossible} pts
             {questionCount > 0 ? ` · ${questionCount} questions` : ''}
-            {hasBand ? ` · cohort n=${cohortN}` : ''}
+            {!compact && hasBand ? ` · cohort n=${cohortN}` : ''}
           </span>
         </div>
-        {discStyle && (
+        {!compact && discStyle && (
           <span
             style={{
               ...styles.discriminationTag,
@@ -655,6 +657,7 @@ export default function CompetencyReport({
   title,
   subtitle,
   emptyMessage,
+  compact = false,
 }) {
   if (!data) {
     return (
@@ -734,7 +737,6 @@ export default function CompetencyReport({
       {/* -------- SINGLE MODE -------- */}
       {mode === 'single' && (
         <div>
-          {/* Phase 6.5 — narrative block (only when narrative present) */}
           <NarrativeBlock narrative={narrative} />
 
           {competencies.map((c, idx) => (
@@ -742,6 +744,7 @@ export default function CompetencyReport({
               key={c.competencyId ?? idx}
               competency={c}
               isLast={idx === competencies.length - 1}
+              compact={compact}
             />
           ))}
         </div>
