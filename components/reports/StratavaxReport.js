@@ -1,5 +1,6 @@
 // components/reports/StratavaxReport.js
 // Redesigned: 5 zones (Header · Snapshot · Summary · Tabbed Findings · How to Read)
+// 4 Tabs: Overview | Competencies | Sections | Behaviour
 // Each fact appears once. Self-assessment path untouched.
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabase/client';
@@ -177,10 +178,6 @@ const styles = {
   splitItemName: { color: '#1e293b', fontWeight: '500' },
   splitItemScore: { fontWeight: '700', fontSize: '15px' },
   splitEmpty: { fontSize: '13px', color: '#94a3b8', fontStyle: 'italic', margin: 0 },
-  glossaryBox: { background: '#f8fafc', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7' },
-  glossaryItem: { marginBottom: '14px' },
-  glossaryTerm: { fontSize: '13px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 4px 0' },
-  glossaryDef: { fontSize: '13px', color: '#475569', lineHeight: 1.6, margin: 0 },
   sectionCardGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '18px' },
   sectionCard: { background: 'white', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', overflow: 'hidden' },
   sectionCardHeader: { padding: '18px 22px 14px 22px', borderBottom: '1px solid #f1f5f9' },
@@ -196,22 +193,6 @@ const styles = {
   sectionCardDefinition: { fontSize: '13px', color: '#64748b', lineHeight: 1.6, margin: '0 0 14px 0', fontStyle: 'italic' },
   sectionCardSummary: { fontSize: '14px', color: '#1e293b', lineHeight: 1.65, margin: '0 0 14px 0' },
   sectionCardImplication: { fontSize: '13px', color: '#334155', lineHeight: 1.6, margin: 0, padding: '12px 14px', background: '#f8fafc', borderRadius: '8px', borderLeft: '3px solid #6366f1' },
-  strengthGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' },
-  strengthCard: { background: 'white', padding: '16px 20px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
-  strengthHeader: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' },
-  strengthNumber: { width: '28px', height: '28px', background: '#2e7d32', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: '700', flexShrink: 0 },
-  strengthName: { flex: 1, fontSize: '15px', fontWeight: '600', color: '#1a202c' },
-  strengthScore: { fontSize: '18px', fontWeight: '700' },
-  strengthDescription: { fontSize: '14px', lineHeight: '1.6', color: '#334155', margin: '0 0 6px 0' },
-  strengthNote: { fontSize: '13px', color: '#475569', margin: 0, fontStyle: 'italic' },
-  developmentGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' },
-  developmentCard: { background: 'white', padding: '16px 20px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
-  developmentHeader: { display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' },
-  developmentNumber: { width: '28px', height: '28px', background: '#c62828', color: 'white', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: '700', flexShrink: 0 },
-  developmentName: { flex: 1, fontSize: '15px', fontWeight: '600', color: '#1a202c' },
-  developmentScore: { fontSize: '18px', fontWeight: '700' },
-  developmentDescription: { fontSize: '14px', lineHeight: '1.6', color: '#334155', margin: '0 0 6px 0' },
-  developmentNote: { fontSize: '13px', color: '#475569', margin: 0, fontStyle: 'italic' },
   recommendationGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' },
   recommendationCard: { background: 'white', padding: '16px 20px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
   recommendationHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' },
@@ -714,6 +695,7 @@ export default function StratavaxReport({
   const TABS = [
     { id: 'overview', label: 'Overview' },
     { id: 'competencies', label: 'Competencies' },
+    { id: 'sections', label: 'Sections' },
     { id: 'behaviour', label: 'Behaviour' },
   ];
 
@@ -961,7 +943,7 @@ export default function StratavaxReport({
         {/* Competencies */}
         {activeTab === 'competencies' && (
           <div>
-            {result?.competencySummary && (
+            {result?.competencySummary ? (
               <CompetencyReport
                 data={result.competencySummary}
                 mode="single"
@@ -969,10 +951,20 @@ export default function StratavaxReport({
                 title="Competency Profile"
                 subtitle="Item-level competency breakdown. Each competency is scored against the full cohort that has taken this assessment."
               />
+            ) : (
+              <div style={styles.emptyState}>
+                <p style={styles.emptyStateSub}>No competency cohort data is available for this attempt.</p>
+              </div>
             )}
-            {sortedSections.length > 0 && (
+          </div>
+        )}
+
+        {/* Sections */}
+        {activeTab === 'sections' && (
+          <div>
+            {sortedSections.length > 0 ? (
               <>
-                <h3 style={{ ...styles.sectionTitle, fontSize: '16px', margin: '24px 0 8px' }}>Section Analysis</h3>
+                <h3 style={{ ...styles.sectionTitle, fontSize: '16px', margin: '0 0 8px' }}>Section Analysis</h3>
                 <p style={styles.sectionSubtitle}>
                   Each section below shows what it measures, what the score suggests, and what the supervisor should consider. Sections are ordered weakest-first so the most actionable areas are at the top.
                 </p>
@@ -980,6 +972,10 @@ export default function StratavaxReport({
                   {sortedSections.map((section, index) => renderSectionCard(section, index))}
                 </div>
               </>
+            ) : (
+              <div style={styles.emptyState}>
+                <p style={styles.emptyStateSub}>No section-level data available for this report.</p>
+              </div>
             )}
           </div>
         )}
