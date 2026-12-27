@@ -1,7 +1,9 @@
-// pages/supervisor/reports/[resultId].js - COMPLETE FIXED
+// pages/supervisor/reports/[resultId].js - COMPLETE
 // Phase 9: Added "Email Report to Candidate" button.
+// UX polish: replaced native alert()/confirm() with custom modal + toast;
+// added Print Report button next to Email CTA.
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/router';
 import { supabase } from '../../../supabase/client';
 import NationalServiceReport from '../../../components/reports/NationalServiceReport';
@@ -75,9 +77,23 @@ export default function SupervisorReportView() {
   const [reportData, setReportData] = useState(null);
   const [isNationalService, setIsNationalService] = useState(false);
   const [behavioralMatrix, setBehavioralMatrix] = useState(null);
-  
+
   // Email State
   const [sharing, setSharing] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+
+  // Toast state
+  const [toast, setToast] = useState(null); // { type: 'success' | 'error' | 'info', message: string }
+
+  const showToast = useCallback((type, message) => {
+    setToast({ type, message });
+    if (typeof window !== 'undefined') {
+      window.clearTimeout(window.__reportToastTimer);
+      window.__reportToastTimer = window.setTimeout(() => {
+        setToast(null);
+      }, 4000);
+    }
+  }, []);
 
   useEffect(() => {
     if (!router.isReady || !resultId) return;
@@ -236,19 +252,31 @@ export default function SupervisorReportView() {
     }
   };
 
-  const handleEmailReport = async () => {
+  const handleEmailReportClick = () => {
     if (!reportData?.result) return;
-    
-    // Extract IDs from the fetched data
+
     const candidateId = reportData.result.user_id || reportData.result.candidate_profiles?.id;
     const assessmentId = reportData.result.assessment_id || reportData.result.assessments?.id;
 
     if (!candidateId || !assessmentId) {
-      alert("Could not find candidate or assessment ID. Cannot share report.");
+      showToast('error', "Could not find candidate or assessment ID. Cannot share report.");
       return;
     }
 
-    if (!window.confirm("Email this report to the candidate?")) return;
+    setShowConfirm(true);
+  };
+
+  const confirmEmailReport = async () => {
+    setShowConfirm(false);
+    if (!reportData?.result) return;
+
+    const candidateId = reportData.result.user_id || reportData.result.candidate_profiles?.id;
+    const assessmentId = reportData.result.assessment_id || reportData.result.assessments?.id;
+
+    if (!candidateId || !assessmentId) {
+      showToast('error', "Could not find candidate or assessment ID. Cannot share report.");
+      return;
+    }
 
     setSharing(true);
     try {
@@ -267,9 +295,9 @@ export default function SupervisorReportView() {
       const data = await res.json();
       if (!data.success) throw new Error(data.error);
 
-      alert("Report emailed to candidate successfully!");
+      showToast('success', 'Report emailed to candidate successfully!');
     } catch (err) {
-      alert("Failed to share report: " + err.message);
+      showToast('error', 'Failed to share report: ' + err.message);
     } finally {
       setSharing(false);
     }
@@ -321,11 +349,14 @@ export default function SupervisorReportView() {
           <button onClick={handleBack} style={styles.breadcrumbButton}>← Back to Reports</button>
           <span style={styles.breadcrumbSeparator}>|</span>
           <span style={styles.breadcrumbText}>National Service Report</span>
-          
-          <div style={{ marginLeft: 'auto' }}>
-            <button 
-              onClick={handleEmailReport} 
-              disabled={sharing} 
+
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: '10px', alignItems: 'center' }} className="no-print">
+            <button onClick={() => window.print()} style={styles.secondaryButton}>
+              🖨️ Print Report
+            </button>
+            <button
+              onClick={handleEmailReportClick}
+              disabled={sharing}
               style={sharing ? styles.disabledButton : styles.emailButton}
             >
               {sharing ? 'Sending...' : '✉️ Email Report to Candidate'}
@@ -338,6 +369,7 @@ export default function SupervisorReportView() {
           behavioralMatrix={behavioralMatrix}
           loadingBehavioral={false}
         />
+        {renderModals()}
       </AppLayout>
     );
   }
@@ -349,11 +381,14 @@ export default function SupervisorReportView() {
           <button onClick={handleBack} style={styles.breadcrumbButton}>← Back to Reports</button>
           <span style={styles.breadcrumbSeparator}>|</span>
           <span style={styles.breadcrumbText}>Assessment Report</span>
-          
-          <div style={{ marginLeft: 'auto' }}>
-            <button 
-              onClick={handleEmailReport} 
-              disabled={sharing} 
+
+          <div style={{ marginLeft: 'auto', display: 'flex', gap: '10px', alignItems: 'center' }} className="no-print">
+            <button onClick={() => window.print()} style={styles.secondaryButton}>
+              🖨️ Print Report
+            </button>
+            <button
+              onClick={handleEmailReportClick}
+              disabled={sharing}
               style={sharing ? styles.disabledButton : styles.emailButton}
             >
               {sharing ? 'Sending...' : '✉️ Email Report to Candidate'}
@@ -367,6 +402,7 @@ export default function SupervisorReportView() {
           onBack={handleBack}
           behavioralMatrix={behavioralMatrix}
         />
+        {renderModals()}
       </AppLayout>
     );
   }
@@ -382,6 +418,40 @@ export default function SupervisorReportView() {
       </div>
     </AppLayout>
   );
+
+  // ---- local renderer for modal + toast ----
+  function renderModals() {
+    return (
+      <>
+        {showConfirm && (
+          <div style={styles.modalOverlay} onClick={() => setShowConfirm(false)} className="no-print">
+            <div style={styles.modalCard} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+              <h3 style={styles.modalTitle}>Email Report to Candidate</h3>
+              <p style={styles.modalBody}>
+                Send this report to <strong>{reportData?.result?.candidate_profiles?.email || 'the candidate'}</strong>?
+              </p>
+              <div style={styles.modalActions}>
+                <button onClick={() => setShowConfirm(false)} style={styles.modalCancel}>Cancel</button>
+                <button onClick={confirmEmailReport} style={styles.modalConfirm}>Send Report</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {toast && (
+          <div style={{
+            ...styles.toast,
+            background: toast.type === 'success' ? '#dcfce7' : toast.type === 'error' ? '#fee2e2' : '#eff6ff',
+            color: toast.type === 'success' ? '#166534' : toast.type === 'error' ? '#991b1b' : '#1e40af',
+            borderColor: toast.type === 'success' ? '#bbf7d0' : toast.type === 'error' ? '#fecaca' : '#bfdbfe'
+          }} className="no-print" role="status">
+            <span>{toast.message}</span>
+            <button onClick={() => setToast(null)} style={styles.toastClose}>×</button>
+          </div>
+        )}
+      </>
+    );
+  }
 }
 
 const styles = {
@@ -415,37 +485,86 @@ const styles = {
   errorButtonGroup: { display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '16px' },
   errorButton: { padding: '10px 24px', background: '#1a237e', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: '500' },
   retryButton: { padding: '10px 24px', background: '#e2e8f0', color: '#1a202c', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', fontWeight: '500' },
-  
+
   breadcrumb: { display: 'flex', alignItems: 'center', gap: '12px', padding: '16px 24px', background: 'white', borderBottom: '1px solid #e2e8f0', maxWidth: '1200px', margin: '0 auto', flexWrap: 'wrap' },
   breadcrumbButton: { padding: '8px 16px', background: 'transparent', border: 'none', cursor: 'pointer', fontSize: '14px', color: '#1a237e', fontWeight: '500' },
   breadcrumbSeparator: { color: '#94a3b8' },
   breadcrumbText: { fontSize: '14px', color: '#475569' },
-  
-  emailButton: { 
-    padding: '8px 20px', 
-    background: '#2563EB', 
-    color: 'white', 
-    border: 'none', 
-    borderRadius: '8px', 
-    cursor: 'pointer', 
-    fontSize: '13px', 
+
+  secondaryButton: {
+    padding: '8px 18px',
+    background: 'white',
+    color: '#1a237e',
+    border: '1px solid #cbd5e1',
+    borderRadius: '8px',
+    cursor: 'pointer',
+    fontSize: '13px',
+    fontWeight: '600'
+  },
+  emailButton: {
+    padding: '8px 20px',
+    background: '#2563EB',
+    color: 'white',
+    border: 'none',
+    borderRadius: '8px',
+    cursor: 'pointer',
+    fontSize: '13px',
     fontWeight: '600',
     boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)'
   },
   disabledButton: {
-    padding: '8px 20px', 
-    background: '#94a3b8', 
-    color: 'white', 
-    border: 'none', 
-    borderRadius: '8px', 
-    cursor: 'not-allowed', 
-    fontSize: '13px', 
+    padding: '8px 20px',
+    background: '#94a3b8',
+    color: 'white',
+    border: 'none',
+    borderRadius: '8px',
+    cursor: 'not-allowed',
+    fontSize: '13px',
     fontWeight: '600',
   },
 
   fallbackContainer: { maxWidth: '1200px', margin: '0 auto', padding: '20px' },
   backButton: { padding: '8px 16px', background: 'transparent', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', color: '#475569', marginBottom: '20px' },
-  fallbackContent: { background: 'white', padding: '24px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }
+  fallbackContent: { background: 'white', padding: '24px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' },
+
+  // Modal + Toast
+  modalOverlay: {
+    position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.45)',
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    zIndex: 2000, padding: '20px',
+  },
+  modalCard: {
+    background: 'white', borderRadius: '12px', padding: '24px',
+    maxWidth: '420px', width: '100%',
+    boxShadow: '0 10px 30px rgba(0, 0, 0, 0.2)',
+  },
+  modalTitle: { margin: '0 0 8px', fontSize: '17px', fontWeight: 700, color: '#0b2a4e' },
+  modalBody: { margin: '0 0 18px', fontSize: '14px', color: '#475569', lineHeight: 1.6 },
+  modalActions: { display: 'flex', justifyContent: 'flex-end', gap: '10px' },
+  modalCancel: {
+    padding: '8px 16px', background: 'white', color: '#475569',
+    border: '1px solid #cbd5e1', borderRadius: '8px', cursor: 'pointer',
+    fontSize: '13px', fontWeight: 600,
+  },
+  modalConfirm: {
+    padding: '8px 18px', background: '#2563EB', color: 'white',
+    border: 'none', borderRadius: '8px', cursor: 'pointer',
+    fontSize: '13px', fontWeight: 600,
+  },
+
+  toast: {
+    position: 'fixed', bottom: '24px', right: '24px',
+    padding: '12px 16px', borderRadius: '10px',
+    border: '1px solid', fontSize: '14px', fontWeight: 500,
+    display: 'flex', alignItems: 'center', gap: '12px',
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
+    zIndex: 2100, maxWidth: '420px',
+  },
+  toastClose: {
+    background: 'transparent', border: 'none',
+    cursor: 'pointer', fontSize: '18px', lineHeight: 1,
+    color: 'inherit', opacity: 0.6, padding: '0 2px',
+  },
 };
 
 if (typeof document !== 'undefined') {
