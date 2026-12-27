@@ -1,6 +1,5 @@
 // components/reports/NationalServiceReport.js - REDESIGNED (5-Zone Parity)
-// Aligned with StratavaxReport.js 5-zone structure:
-// Header · Snapshot · Summary/Recommendation · Tabbed Findings · How to Read.
+// Behaviour thresholds aligned with StratavaxReport.js.
 // Removed: floating Behavioral Matrix pill, "Behavioral flags:" sentence,
 // duplicate Assessment Statistics block, inline Back button (page shell owns it).
 
@@ -105,12 +104,7 @@ const styles = {
     padding: '20px',
     fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif'
   },
-  loading: {
-    textAlign: 'center',
-    padding: '40px',
-    fontSize: '18px',
-    color: '#64748b'
-  },
+  loading: { textAlign: 'center', padding: '40px', fontSize: '18px', color: '#64748b' },
   header: {
     background: 'linear-gradient(135deg, #0b2a4e 0%, #1b4a7a 100%)',
     borderRadius: '12px',
@@ -118,86 +112,32 @@ const styles = {
     color: 'white',
     marginBottom: '24px'
   },
-  title: {
-    fontSize: '24px',
-    fontWeight: '700',
-    margin: '0 0 16px 0'
-  },
-  candidateInfo: {
-    background: 'rgba(255,255,255,0.1)',
-    borderRadius: '8px',
-    padding: '16px 20px',
-    marginTop: '8px'
-  },
-  candidateInfoGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-    gap: '12px',
-    textAlign: 'left'
-  },
-  infoLabel: {
-    fontSize: '12px',
-    opacity: 0.7,
-    display: 'block',
-    marginBottom: '2px'
-  },
-  infoValue: {
-    fontSize: '15px',
-    fontWeight: '500',
-    display: 'block'
-  },
+  title: { fontSize: '24px', fontWeight: '700', margin: '0 0 16px 0' },
+  candidateInfo: { background: 'rgba(255,255,255,0.1)', borderRadius: '8px', padding: '16px 20px', marginTop: '8px' },
+  candidateInfoGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', textAlign: 'left' },
+  infoLabel: { fontSize: '12px', opacity: 0.7, display: 'block', marginBottom: '2px' },
+  infoValue: { fontSize: '15px', fontWeight: '500', display: 'block' },
 
-  // Snapshot
-  statsGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-    gap: '16px',
-    marginBottom: '24px'
-  },
-  statCard: {
-    background: 'white',
-    padding: '20px',
-    borderRadius: '12px',
-    boxShadow: '0 2px 8px rgba(0,0,0,0.05)',
-    border: '1px solid #eef2f7',
-    textAlign: 'center',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center'
-  },
+  statsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' },
+  statCard: { background: 'white', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', border: '1px solid #eef2f7', textAlign: 'center', display: 'flex', flexDirection: 'column', justifyContent: 'center' },
   statValue: { fontSize: '26px', fontWeight: '800', color: '#0b2a4e', lineHeight: 1.1 },
   statValueSmall: { fontSize: '20px', fontWeight: '700', color: '#0b2a4e', lineHeight: 1.15 },
   statLabel: { fontSize: '12px', color: '#64748b', marginTop: '6px', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 },
   statSub: { fontSize: '12px', color: '#94a3b8', marginTop: '4px' },
   statBadge: { display: 'inline-block', padding: '2px 12px', borderRadius: '12px', fontSize: '12px', fontWeight: '600', marginTop: '8px' },
 
-  // Section containers
   section: { marginBottom: '28px' },
   sectionTitle: { fontSize: '20px', fontWeight: '600', color: '#0b2a4e', margin: '0 0 12px 0' },
   sectionSubtitle: { fontSize: '14px', color: '#64748b', margin: '0 0 16px 0' },
 
-  // Summary / recommendation
-  summaryBox: {
-    background: '#f8fafc',
-    padding: '20px 24px',
-    borderRadius: '12px',
-    border: '1px solid #eef2f7'
-  },
+  summaryBox: { background: '#f8fafc', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7' },
   summaryText: { fontSize: '15px', lineHeight: 1.7, color: '#1a202c', margin: 0 },
   criterionNote: { fontSize: '12px', color: '#64748b', fontStyle: 'italic', marginTop: '10px', lineHeight: 1.5 },
-  recBanner: {
-    borderRadius: '12px',
-    padding: '18px 22px',
-    marginBottom: '16px',
-    display: 'flex',
-    alignItems: 'flex-start',
-    gap: '16px'
-  },
+  recBanner: { borderRadius: '12px', padding: '18px 22px', marginBottom: '16px', display: 'flex', alignItems: 'flex-start', gap: '16px' },
   recIcon: { fontSize: '28px', lineHeight: 1 },
   recTitle: { fontSize: '18px', fontWeight: '700', marginBottom: '4px' },
   recNarrative: { fontSize: '14px', color: '#1a202c', lineHeight: 1.6 },
 
-  // Card grids
   splitGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' },
   splitCard: { background: 'white', padding: '18px 22px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
   splitCardTitle: { fontSize: '13px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 4px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
@@ -208,7 +148,6 @@ const styles = {
   splitItemScore: { fontWeight: '700', fontSize: '15px' },
   splitEmpty: { fontSize: '13px', color: '#94a3b8', fontStyle: 'italic', margin: 0 },
 
-  // Category cards (sub-category breakdown)
   categoryGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' },
   categoryCard: { background: 'white', padding: '16px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', border: '1px solid #e2e8f0' },
   categoryHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '10px' },
@@ -219,13 +158,11 @@ const styles = {
   categoryDetail: { fontSize: '12px', color: '#94a3b8' },
   categoryComment: { fontSize: '13px', fontWeight: '500', marginTop: '4px' },
 
-  // Placement
   placementContainer: { background: 'white', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', border: '1px solid #e2e8f0' },
   placementDescription: { fontSize: '14px', color: '#475569', marginBottom: '16px' },
   placementGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px' },
   placementCard: { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 16px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' },
 
-  // Behaviour
   behavioralSection: { padding: '20px', background: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0' },
   behavioralStats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '12px', marginBottom: '16px' },
   behavioralStat: { background: 'white', padding: '12px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', textAlign: 'center' },
@@ -252,7 +189,6 @@ const styles = {
   noBehavioralSubtext: { fontSize: '13px', color: '#94a3b8', marginTop: '8px' },
   loadingBehavioral: { textAlign: 'center', padding: '20px', color: '#64748b' },
 
-  // Tabs + collapsible
   tabBar: { display: 'flex', gap: '4px', borderBottom: '1px solid #e2e8f0', marginBottom: '20px', flexWrap: 'wrap' },
   tabButton: (active) => ({
     padding: '10px 20px', border: 'none', background: 'transparent', cursor: 'pointer',
@@ -346,9 +282,6 @@ export default function NationalServiceReport({
     return <div style={styles.loading}>Loading report...</div>;
   }
 
-  // ============================================================
-  // DATA NORMALISATION (unchanged logic)
-  // ============================================================
   const reportData = report.report_data || report;
   const candidateInfo = reportData.candidateInfo || report.candidateInfo || {};
   const candidateName = reportData.candidateName || candidateInfo.fullName || report.candidateName || 'Candidate';
@@ -510,9 +443,6 @@ export default function NationalServiceReport({
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
   };
 
-  // ============================================================
-  // SUB-RENDERERS
-  // ============================================================
   const renderCategoryCard = (cat, index) => {
     const percentage = cat.percentage || 0;
     const comment = getCategoryComment(percentage);
@@ -551,10 +481,16 @@ export default function NationalServiceReport({
     const riskLevelStr = String(behavioralMatrix.riskLevel || 'Low Risk');
     const isHigh = riskLevelStr === 'High Risk' || riskLevelStr === 'high';
     const isMedium = riskLevelStr === 'Medium Risk' || riskLevelStr === 'medium';
+    const violations = behavioralMatrix.violations || 0;
+    const tabSwitches = behavioralMatrix.tabSwitches || 0;
+    const answerChanges = behavioralMatrix.answerChanges || 0;
+    const copyPasteAttempts = behavioralMatrix.copyPasteAttempts || 0;
+
+    // Thresholds aligned with StratavaxReport.js
+    const needsReview = violations > 10 || tabSwitches > 20 || answerChanges > 15 || copyPasteAttempts > 3;
 
     return (
       <>
-        {/* 7 stat cards (Risk Level folded into summary row below) */}
         <div style={styles.behavioralStats}>
           <div style={styles.behavioralStat}>
             <span style={styles.behavioralLabel}>Total Time</span>
@@ -566,19 +502,19 @@ export default function NationalServiceReport({
           </div>
           <div style={styles.behavioralStat}>
             <span style={styles.behavioralLabel}>Answer Changes</span>
-            <span style={styles.behavioralValue}>{behavioralMatrix.answerChanges || 0}</span>
+            <span style={styles.behavioralValue}>{answerChanges}</span>
           </div>
           <div style={styles.behavioralStat}>
             <span style={styles.behavioralLabel}>Tab Switches</span>
-            <span style={styles.behavioralValue}>{behavioralMatrix.tabSwitches || 0}</span>
+            <span style={styles.behavioralValue}>{tabSwitches}</span>
           </div>
           <div style={styles.behavioralStat}>
             <span style={styles.behavioralLabel}>Violations</span>
-            <span style={styles.behavioralValue}>{behavioralMatrix.violations || 0}</span>
+            <span style={styles.behavioralValue}>{violations}</span>
           </div>
           <div style={styles.behavioralStat}>
             <span style={styles.behavioralLabel}>Copy/Paste</span>
-            <span style={styles.behavioralValue}>{behavioralMatrix.copyPasteAttempts || 0}</span>
+            <span style={styles.behavioralValue}>{copyPasteAttempts}</span>
           </div>
           <div style={styles.behavioralStat}>
             <span style={styles.behavioralLabel}>Right-Click</span>
@@ -586,7 +522,6 @@ export default function NationalServiceReport({
           </div>
         </div>
 
-        {/* Risk Level inline + one-line integrity summary */}
         <div style={styles.riskSummary}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '13px', color: '#64748b' }}>Risk Level:</span>
@@ -598,7 +533,7 @@ export default function NationalServiceReport({
               {riskLevelStr.charAt(0).toUpperCase() + riskLevelStr.slice(1)}
             </span>
             <span style={{ fontSize: '13px', color: '#475569' }}>
-              · {behavioralMatrix.violations || 0} violation(s), {behavioralMatrix.tabSwitches || 0} tab switch(es), {behavioralMatrix.answerChanges || 0} answer change(s).
+              · {violations} violation(s), {tabSwitches} tab switch(es), {answerChanges} answer change(s).
             </span>
             {(behavioralMatrix.externalUrlsVisited || 0) > 0 && (
               <span style={{ fontSize: '13px', color: '#dc2626', fontWeight: 600 }}>
@@ -608,7 +543,6 @@ export default function NationalServiceReport({
           </div>
         </div>
 
-        {/* Phase 6.5 — External URLs */}
         {Array.isArray(behavioralMatrix.externalUrls) && behavioralMatrix.externalUrls.length > 0 && (
           <div style={styles.evidenceBlock}>
             <h4 style={styles.evidenceBlockTitle}>
@@ -623,16 +557,13 @@ export default function NationalServiceReport({
                   <span style={{ ...styles.evidenceCategoryTag, background: catStyle.bg, color: catStyle.fg }}>
                     {catStyle.label}
                   </span>
-                  {item.count > 1 && (
-                    <span style={styles.evidenceMeta}>{item.count}× visits</span>
-                  )}
+                  {item.count > 1 && <span style={styles.evidenceMeta}>{item.count}× visits</span>}
                 </div>
               );
             })}
           </div>
         )}
 
-        {/* Phase 6.5 — Risk Factors */}
         {Array.isArray(behavioralMatrix.riskFactors) && behavioralMatrix.riskFactors.length > 0 && (
           <div style={styles.evidenceBlock}>
             <h4 style={styles.evidenceBlockTitle}>
@@ -648,38 +579,63 @@ export default function NationalServiceReport({
           </div>
         )}
 
-        {/* Integrity Analysis */}
         <div style={styles.behavioralCommentary}>
           <h4 style={styles.commentaryTitle}>Assessment Integrity Analysis</h4>
           <div style={styles.commentaryMetrics}>
             <div style={styles.commentaryItem}>
               <span style={styles.commentaryLabel}>Tab Switches:</span>
               <span style={styles.commentaryText}>
-                {(behavioralMatrix.tabSwitches || 0) === 0
+                {tabSwitches === 0
                   ? '✅ No tab switching detected. Candidate maintained focus on the assessment.'
-                  : (behavioralMatrix.tabSwitches || 0) <= 3
-                    ? `⚠️ Minimal tab switching (${behavioralMatrix.tabSwitches} switches). This may indicate occasional distraction.`
-                    : `❌ High tab switching (${behavioralMatrix.tabSwitches} switches). This suggests significant distraction or potential external reference use.`}
+                  : tabSwitches <= 5
+                    ? `⚠️ Minimal tab switching (${tabSwitches}). Consistent with brief distraction; unlikely to affect validity.`
+                    : tabSwitches <= 20
+                      ? `⚠️ Moderate tab switching (${tabSwitches}). Worth noting, but not automatically concerning.`
+                      : `❌ High tab switching (${tabSwitches}). This may indicate repeated external reference.`}
               </span>
             </div>
             <div style={styles.commentaryItem}>
               <span style={styles.commentaryLabel}>Violations:</span>
               <span style={styles.commentaryText}>
-                {(behavioralMatrix.violations || 0) === 0
+                {violations === 0
                   ? '✅ No rule violations detected. Candidate followed all assessment guidelines.'
-                  : (behavioralMatrix.violations || 0) <= 3
-                    ? `⚠️ Minor violations (${behavioralMatrix.violations} violations). These may be accidental.`
-                    : `❌ High violations (${behavioralMatrix.violations} violations). This indicates significant disregard for assessment rules.`}
+                  : violations <= 10
+                    ? `⚠️ Minor violations (${violations}). Typically corresponds to right-click attempts or accidental keystrokes.`
+                    : violations <= 30
+                      ? `⚠️ Moderate violations (${violations}). Review recommended before treating the score as authoritative.`
+                      : `❌ High violations (${violations}). Assessment validity should be reviewed.`}
               </span>
             </div>
             <div style={styles.commentaryItem}>
               <span style={styles.commentaryLabel}>Answer Changes:</span>
               <span style={styles.commentaryText}>
-                {(behavioralMatrix.answerChanges || 0) === 0
+                {answerChanges === 0
                   ? '✅ No answer changes. Candidate was confident in their responses.'
-                  : (behavioralMatrix.answerChanges || 0) <= 5
-                    ? `⚠️ Few answer changes (${behavioralMatrix.answerChanges} changes). This is normal behavior.`
-                    : `❌ Many answer changes (${behavioralMatrix.answerChanges} changes). This may indicate uncertainty or guessing.`}
+                  : answerChanges <= 5
+                    ? `⚠️ Few answer changes (${answerChanges}). Normal deliberation behaviour.`
+                    : answerChanges <= 15
+                      ? `⚠️ Several answer changes (${answerChanges}). May indicate uncertainty on those questions.`
+                      : `❌ Many answer changes (${answerChanges}). May indicate guessing or low confidence.`}
+              </span>
+            </div>
+            <div style={styles.commentaryItem}>
+              <span style={styles.commentaryLabel}>Copy/Paste:</span>
+              <span style={styles.commentaryText}>
+                {copyPasteAttempts === 0
+                  ? '✅ No copy/paste attempts detected.'
+                  : copyPasteAttempts <= 3
+                    ? `⚠️ Few copy/paste attempts (${copyPasteAttempts}). Likely accidental.`
+                    : `❌ Repeated copy/paste attempts (${copyPasteAttempts}). Review recommended.`}
+              </span>
+            </div>
+            <div style={styles.commentaryItem}>
+              <span style={styles.commentaryLabel}>Right-Click:</span>
+              <span style={styles.commentaryText}>
+                {(behavioralMatrix.rightClickAttempts || 0) === 0
+                  ? '✅ No right-click attempts detected.'
+                  : (behavioralMatrix.rightClickAttempts || 0) <= 10
+                    ? `⚠️ Some right-click attempts (${behavioralMatrix.rightClickAttempts}). Typically habitual rather than intentional.`
+                    : `❌ Frequent right-click attempts (${behavioralMatrix.rightClickAttempts}). Habitual or intentional — worth noting.`}
               </span>
             </div>
             <div style={styles.commentaryItem}>
@@ -693,7 +649,15 @@ export default function NationalServiceReport({
               </span>
             </div>
           </div>
-          {(isHigh || isMedium) ? null : (
+          {needsReview ? (
+            <div style={{
+              marginTop: '12px', padding: '12px 16px', background: '#fef3c7',
+              borderRadius: '8px', border: '1px solid #fcd34d',
+              fontSize: '13px', color: '#78350f'
+            }}>
+              <strong>Review recommended:</strong> Behavioural indicators exceed thresholds for automatic acceptance. Review specific events before treating the score as authoritative.
+            </div>
+          ) : (
             <div style={styles.cleanCommentary}>
               No concerning behavioural patterns detected at the threshold required for review. The candidate completed the assessment within expected behavioural norms.
             </div>
@@ -705,7 +669,6 @@ export default function NationalServiceReport({
 
   const renderOverviewPanel = () => (
     <div>
-      {/* Strengths & Development Areas */}
       {(topStrengths.length > 0 || developmentAreas.length > 0) && (
         topStrengths.length > 0 && developmentAreas.length > 0 ? (
           <div style={styles.splitGrid}>
@@ -768,7 +731,6 @@ export default function NationalServiceReport({
         )
       )}
 
-      {/* Suggested Placement */}
       <div style={{ ...styles.section, marginTop: '24px' }}>
         <h3 style={{ ...styles.sectionTitle, fontSize: '16px', marginBottom: '8px' }}>Suggested Placement</h3>
         <div style={styles.placementContainer}>
@@ -790,7 +752,6 @@ export default function NationalServiceReport({
 
   const renderCompetenciesPanel = () => (
     <div>
-      {/* Workplace Readiness */}
       <div style={styles.section}>
         <h3 style={{ ...styles.sectionTitle, fontSize: '16px', marginBottom: '12px' }}>
           Workplace Readiness — Sub-Categories ({displayWorkplace}%)
@@ -804,7 +765,6 @@ export default function NationalServiceReport({
         )}
       </div>
 
-      {/* Intellectual Capability */}
       <div style={styles.section}>
         <h3 style={{ ...styles.sectionTitle, fontSize: '16px', marginBottom: '12px' }}>
           Intellectual Capability — Sub-Categories ({displayIntellectual}%)
@@ -868,9 +828,6 @@ export default function NationalServiceReport({
     { id: 'behaviour', label: 'Behaviour' },
   ];
 
-  // ============================================================
-  // RENDER
-  // ============================================================
   return (
     <div style={styles.container}>
       <style>{`
@@ -885,7 +842,6 @@ export default function NationalServiceReport({
       `}</style>
 
       <div className="screen-only">
-        {/* ZONE 1 — HEADER */}
         <div style={styles.header}>
           <h1 style={styles.title}>National Service Recruitment Assessment</h1>
           <div style={styles.candidateInfo}>
@@ -900,7 +856,6 @@ export default function NationalServiceReport({
           </div>
         </div>
 
-        {/* ZONE 2 — SNAPSHOT */}
         <div style={styles.statsGrid}>
           <div style={styles.statCard}>
             <div style={styles.statValue}>{displayOverall}%</div>
@@ -930,7 +885,6 @@ export default function NationalServiceReport({
           </div>
         </div>
 
-        {/* ZONE 3 — EXECUTIVE SUMMARY + RECOMMENDATION */}
         <div style={styles.section}>
           <h2 style={styles.sectionTitle}>Executive Summary</h2>
           <div style={styles.summaryBox}>
@@ -947,7 +901,6 @@ export default function NationalServiceReport({
           </div>
         </div>
 
-        {/* ZONE 4 — TABBED FINDINGS */}
         <div style={styles.section}>
           <div style={styles.tabBar} role="tablist" className="no-print">
             {TABS.map(t => (
@@ -968,7 +921,6 @@ export default function NationalServiceReport({
           {activeTab === 'behaviour' && renderBehaviourPanel()}
         </div>
 
-        {/* ZONE 5 — HOW TO READ */}
         <div style={styles.collapsible}>
           <button
             type="button"
@@ -988,7 +940,6 @@ export default function NationalServiceReport({
         </div>
       </div>
 
-      {/* PRINT-ONLY MIRROR */}
       <div className="print-only" aria-hidden="true">
         <div style={styles.header}>
           <h1 style={styles.title}>National Service Recruitment Assessment</h1>
