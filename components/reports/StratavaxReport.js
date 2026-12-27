@@ -1,7 +1,7 @@
 // components/reports/StratavaxReport.js
-// Redesigned: 5 zones (Header · Snapshot · Summary · Tabbed Findings · How to Read)
-// 4 Tabs: Overview | Competencies | Sections | Behaviour
-// Each fact appears once. Self-assessment path untouched.
+// Zones: Header · Snapshot · Executive Summary · Tabbed Findings · How to Read
+// Improvements: P0/P1/P2 bundle (governance footnote, print-all-tabs, Overview next steps,
+// low-discrimination notice, collapsible section cards, Behaviour risk fold, cohort legend).
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabase/client';
 import CompetencyReport from './CompetencyReport';
@@ -160,7 +160,9 @@ const styles = {
   sectionSubtitle: { fontSize: '14px', color: '#64748b', margin: '0 0 16px 0' },
   summaryBox: { background: '#f8fafc', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7' },
   summaryText: { fontSize: '15px', lineHeight: '1.7', color: '#1a202c', margin: 0 },
+  criterionNote: { fontSize: '12px', color: '#64748b', fontStyle: 'italic', marginTop: '10px', lineHeight: 1.5 },
   disclaimer: { background: '#eff6ff', padding: '14px 20px', borderRadius: '10px', border: '1px solid #bfdbfe', fontSize: '13px', color: '#1e40af', lineHeight: 1.6, marginTop: '12px' },
+  warningDisclaimer: { background: '#fffbeb', padding: '14px 20px', borderRadius: '10px', border: '1px solid #fde68a', fontSize: '13px', color: '#92400e', lineHeight: 1.6, marginTop: '12px' },
   bandPanel: { background: '#f8fafc', padding: '20px 24px', borderRadius: '12px', border: '1px solid #eef2f7', marginTop: '16px' },
   bandPanelTitle: { fontSize: '14px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 4px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
   bandPanelSub: { fontSize: '13px', color: '#64748b', margin: '0 0 14px 0' },
@@ -193,6 +195,9 @@ const styles = {
   sectionCardDefinition: { fontSize: '13px', color: '#64748b', lineHeight: 1.6, margin: '0 0 14px 0', fontStyle: 'italic' },
   sectionCardSummary: { fontSize: '14px', color: '#1e293b', lineHeight: 1.65, margin: '0 0 14px 0' },
   sectionCardImplication: { fontSize: '13px', color: '#334155', lineHeight: 1.6, margin: 0, padding: '12px 14px', background: '#f8fafc', borderRadius: '8px', borderLeft: '3px solid #6366f1' },
+  sectionExpandToggle: { width: '100%', textAlign: 'left', padding: '10px 14px', margin: '12px 0 0 0', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: '#475569', display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
+  sectionExpandBody: { marginTop: '12px', paddingTop: '12px', borderTop: '1px dashed #e2e8f0' },
+  lowestBadge: { display: 'inline-block', padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 700, background: '#fee2e2', color: '#991b1b', marginLeft: '8px', verticalAlign: 'middle' },
   recommendationGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' },
   recommendationCard: { background: 'white', padding: '16px 20px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)' },
   recommendationHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' },
@@ -201,10 +206,13 @@ const styles = {
   recommendationText: { fontSize: '14px', lineHeight: '1.6', color: '#334155', margin: '0 0 6px 0' },
   recommendationAction: { fontSize: '13px', color: '#475569', margin: '0 0 4px 0' },
   recommendationImpact: { fontSize: '13px', color: '#475569', margin: 0 },
+  nextStepsCard: { background: 'white', padding: '18px 22px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', marginTop: '16px' },
+  nextStepsTitle: { fontSize: '13px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 10px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
+  nextStepsList: { margin: 0, paddingLeft: '18px', color: '#334155', fontSize: '14px', lineHeight: 1.7 },
   emptyState: { background: '#f8fafc', padding: '30px', borderRadius: '12px', textAlign: 'center', border: '1px solid #eef2f7' },
   emptyStateSub: { fontSize: '14px', color: '#64748b', marginTop: '8px' },
   behavioralSection: { marginTop: '24px', padding: '20px', background: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0' },
-  behavioralStats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', marginBottom: '16px' },
+  behavioralStats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '12px', marginBottom: '16px' },
   behavioralStat: { background: 'white', padding: '12px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', textAlign: 'center' },
   behavioralLabel: { display: 'block', fontSize: '11px', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: '4px' },
   behavioralValue: { fontSize: '18px', fontWeight: '700', color: '#0a1929' },
@@ -244,6 +252,9 @@ const styles = {
   collapsible: { background: 'white', border: '1px solid #eef2f7', borderRadius: '12px', padding: '0', marginTop: '8px', overflow: 'hidden' },
   collapsibleHeader: { width: '100%', textAlign: 'left', padding: '18px 24px', background: 'white', border: 'none', cursor: 'pointer', fontSize: '16px', fontWeight: 600, color: '#0b2a4e', display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   collapsibleBody: { padding: '0 24px 24px 24px' },
+  cohortLegend: { display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap', fontSize: '11px', color: '#64748b', marginBottom: '10px' },
+  legendSwatch: { display: 'inline-block', width: '10px', height: '10px', borderRadius: '50%', background: '#0b2a4e', marginRight: '4px', verticalAlign: 'middle' },
+  legendBandSwatch: { display: 'inline-block', width: '16px', height: '8px', borderRadius: '4px', background: '#e0f2fe', border: '1px solid #bae6fd', marginRight: '4px', verticalAlign: 'middle' },
 };
 
 // ============================================================
@@ -261,6 +272,7 @@ export default function StratavaxReport({
   const [localLoadingBehavioral, setLocalLoadingBehavioral] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
   const [showHowToRead, setShowHowToRead] = useState(false);
+  const [expandedSections, setExpandedSections] = useState({});
   const [hasFetched, setHasFetched] = useState(false);
 
   const reportData = result?.report_data || result || {};
@@ -457,6 +469,22 @@ export default function StratavaxReport({
   const profileShape = getProfileShape();
   const hasBothStrengthsAndDev = strengths.length > 0 && weaknesses.length > 0;
 
+  // P1 — Low-discrimination count from competencySummary
+  const competencyList = result?.competencySummary?.competencies || [];
+  const lowDiscriminationCompetencies = competencyList.filter(c => (c?.cohort?.discrimination || '').toLowerCase() === 'low');
+  const hasLowDiscriminationNotice = lowDiscriminationCompetencies.length >= 2;
+
+  // P1 — Suggested Next Steps synthesized from weakest sections' implications
+  const weakestForNextSteps = [...sortedSections].slice(0, 2);
+  const synthesizedNextSteps = weakestForNextSteps.map(sec => {
+    const { implication } = getSectionNarratives(sec.category, sec.percentage);
+    return { section: sec.category, percentage: sec.percentage, implication };
+  });
+
+  const toggleSectionExpand = (index) => {
+    setExpandedSections(prev => ({ ...prev, [index]: !prev[index] }));
+  };
+
   const renderBehavioralSection = () => {
     if (loadingBehavioral) return <div style={styles.loadingBehavioral}><p>Loading behavioral data...</p></div>;
     if (!hasBehavioralData) {
@@ -482,16 +510,20 @@ export default function StratavaxReport({
 
     return (
       <>
+        {/* 7 stat cards — Risk Level folded into summary row to avoid orphan 8th card */}
         <div style={styles.behavioralStats}>
           <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Total Time</span><span style={styles.behavioralValue}>{totalTime}</span></div>
-          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Avg Time per Question</span><span style={styles.behavioralValue}>{avgTimePerQuestion}</span></div>
+          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Avg Time / Question</span><span style={styles.behavioralValue}>{avgTimePerQuestion}</span></div>
           <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Answer Changes</span><span style={styles.behavioralValue}>{answerChanges}</span></div>
           <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Tab Switches</span><span style={styles.behavioralValue}>{tabSwitches}</span></div>
           <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Violations</span><span style={styles.behavioralValue}>{violations}</span></div>
-          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Copy/Paste Attempts</span><span style={styles.behavioralValue}>{copyPasteAttempts}</span></div>
-          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Right-Click Attempts</span><span style={styles.behavioralValue}>{rightClickAttempts}</span></div>
-          <div style={styles.behavioralStat}>
-            <span style={styles.behavioralLabel}>Risk Level</span>
+          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Copy/Paste</span><span style={styles.behavioralValue}>{copyPasteAttempts}</span></div>
+          <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Right-Click</span><span style={styles.behavioralValue}>{rightClickAttempts}</span></div>
+        </div>
+
+        <div style={styles.riskSummary}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '13px', color: '#64748b' }}>Risk Level:</span>
             <span style={{
               ...styles.riskBadge,
               background: isHighRisk ? '#fee2e2' : isMediumRisk ? '#fef3c7' : '#dcfce7',
@@ -499,16 +531,13 @@ export default function StratavaxReport({
             }}>
               {typeof riskLevelValue === 'string' ? riskLevelValue.charAt(0).toUpperCase() + riskLevelValue.slice(1) : 'Low Risk'}
             </span>
+            <span style={{ fontSize: '13px', color: '#475569' }}>
+              · {violations} violation(s), {tabSwitches} tab switch(es), {answerChanges} answer change(s).
+            </span>
           </div>
-        </div>
-
-        <div style={styles.riskSummary}>
-          <p style={{ margin: 0 }}>
-            Integrity summary: risk level <strong>{String(riskLevelValue)}</strong> · {violations} violation(s), {tabSwitches} tab switch(es), {answerChanges} answer change(s).
-            {Array.isArray(riskFactors) && riskFactors.length > 0 && (
-              <span style={{ fontSize: '13px', color: '#64748b' }}> Risk factors: {riskFactors.join(', ')}.</span>
-            )}
-          </p>
+          {Array.isArray(riskFactors) && riskFactors.length > 0 && (
+            <p style={{ fontSize: '13px', color: '#64748b', margin: '8px 0 0 0' }}>Risk factors: {riskFactors.join(', ')}</p>
+          )}
         </div>
 
         <div style={styles.behavioralCommentary}>
@@ -650,7 +679,7 @@ export default function StratavaxReport({
     );
   };
 
-  const renderSectionCard = (section, index) => {
+  const renderSectionCard = (section, index, isFirst = false) => {
     const name = section.category;
     const percentage = section.percentage;
     const maxScore = safeNumber(section.maxScore || section.max || 0);
@@ -658,12 +687,16 @@ export default function StratavaxReport({
     const { summary, implication, definition } = getSectionNarratives(name, percentage);
     const bandLabel = getLevelLabel(percentage);
     const color = getLevelColor(percentage);
+    const isExpanded = !!expandedSections[index];
 
     return (
       <div key={index} style={styles.sectionCard} data-print-card>
         <div style={styles.sectionCardHeader}>
           <div style={styles.sectionCardTopRow}>
-            <h3 style={styles.sectionCardName}>{name}</h3>
+            <h3 style={styles.sectionCardName}>
+              {name}
+              {isFirst && <span style={styles.lowestBadge}>LOWEST SCORING</span>}
+            </h3>
             <div style={{ textAlign: 'right' }}>
               <div style={{ ...styles.sectionCardScore, color }}>{Math.round(percentage)}%</div>
               <div style={{ ...styles.sectionCardBand, color }}>{bandLabel}</div>
@@ -679,14 +712,28 @@ export default function StratavaxReport({
           )}
         </div>
         <div style={styles.sectionCardBody}>
-          <span style={styles.sectionCardLabel}>What this measures</span>
-          <p style={styles.sectionCardDefinition}>{definition}</p>
-
-          <span style={styles.sectionCardLabel}>What the score suggests</span>
-          <p style={styles.sectionCardSummary}>{summary}</p>
-
           <span style={styles.sectionCardLabel}>Supervisor implication</span>
           <p style={styles.sectionCardImplication}>{implication}</p>
+
+          <button
+            type="button"
+            onClick={() => toggleSectionExpand(index)}
+            style={styles.sectionExpandToggle}
+            aria-expanded={isExpanded}
+            className="no-print"
+          >
+            <span>{isExpanded ? 'Hide details' : 'What this measures & what the score suggests'}</span>
+            <span>{isExpanded ? '▲' : '▼'}</span>
+          </button>
+
+          {(isExpanded || true) && (
+            <div style={isExpanded ? styles.sectionExpandBody : { display: 'none' }} className="print-only-inline">
+              <span style={styles.sectionCardLabel}>What this measures</span>
+              <p style={styles.sectionCardDefinition}>{definition}</p>
+              <span style={styles.sectionCardLabel}>What the score suggests</span>
+              <p style={styles.sectionCardSummary} style={{ marginBottom: 0 }}>{summary}</p>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -699,344 +746,440 @@ export default function StratavaxReport({
     { id: 'behaviour', label: 'Behaviour' },
   ];
 
+  // Shared blocks rendered both interactively and in print
+  const renderHeader = () => (
+    <div style={styles.header}>
+      <h1 style={styles.title}>Assessment Report</h1>
+      <div style={styles.headerGrid}>
+        <div><span style={styles.label}>Candidate:</span> <span style={styles.value}>{candidateName}</span></div>
+        {candidateEmail && <div><span style={styles.label}>Email:</span> <span style={styles.value}>{candidateEmail}</span></div>}
+        <div><span style={styles.label}>Assessment:</span> <span style={styles.value}>{assessmentName}</span></div>
+        <div><span style={styles.label}>Completed:</span> <span style={styles.value}>{formatDate(completedAt)}</span></div>
+        <div><span style={styles.label}>{isCognitive ? 'Proctoring Risk:' : 'Risk Level:'}</span> <span style={styles.value}>{riskLevel}</span></div>
+        <div style={styles.headerMetaRow}>
+          <span>Report ID: {safeText(result?.id || result?.result_id || 'Not available')}</span>
+          <span>Generated: {formatDateTime(new Date().toISOString())}</span>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderSnapshot = () => (
+    <div style={styles.statsGrid}>
+      <div style={styles.statCard}>
+        <div style={styles.statValue}>{Math.round(overallScore)}%</div>
+        <div style={styles.statLabel}>Overall Score</div>
+        <div style={{ ...styles.statBadge, backgroundColor: getLevelColor(overallScore), color: '#fff' }}>
+          {getLevelLabel(overallScore)}
+        </div>
+      </div>
+
+      {isCognitive && (
+        <>
+          <div style={styles.statCard}>
+            <div style={styles.statValueSmall}>{normalizedCategoryScores.length}</div>
+            <div style={styles.statLabel}>Sections Assessed</div>
+            <div style={styles.statSub}>Across cognitive factors</div>
+          </div>
+          <div style={styles.statCard}>
+            <div style={{ ...styles.statValueSmall, color: '#0b2a4e' }}>
+              {normalizedCategoryScores.length > 0
+                ? `${Math.round(Math.max(...normalizedCategoryScores.map(c => c.percentage)))}%`
+                : '—'}
+            </div>
+            <div style={styles.statLabel}>Highest Section</div>
+            <div style={styles.statSub}>
+              {normalizedCategoryScores.length > 0
+                ? normalizedCategoryScores.reduce((a, b) => a.percentage > b.percentage ? a : b).category
+                : '—'}
+            </div>
+          </div>
+          <div style={styles.statCard}>
+            <div style={{ ...styles.statValueSmall, color: '#0b2a4e' }}>
+              {normalizedCategoryScores.length > 0
+                ? `${Math.round(Math.min(...normalizedCategoryScores.map(c => c.percentage)))}%`
+                : '—'}
+            </div>
+            <div style={styles.statLabel}>Lowest Section</div>
+            <div style={styles.statSub}>
+              {normalizedCategoryScores.length > 0
+                ? normalizedCategoryScores.reduce((a, b) => a.percentage < b.percentage ? a : b).category
+                : '—'}
+            </div>
+          </div>
+        </>
+      )}
+
+      {!isCognitive && !isPerformance && (
+        <>
+          <div style={styles.statCard}>
+            <div style={styles.statValueSmall}>{normalizedCategoryScores.length}</div>
+            <div style={styles.statLabel}>Sections Assessed</div>
+            <div style={styles.statSub}>Across competencies</div>
+          </div>
+          <div style={styles.statCard}>
+            <div style={{ ...styles.statValueSmall, color: '#2e7d32' }}>
+              {strengths.length}
+            </div>
+            <div style={styles.statLabel}>Strengths</div>
+            <div style={styles.statSub}>Sections at 75%+</div>
+          </div>
+          <div style={styles.statCard}>
+            <div style={{ ...styles.statValueSmall, color: weaknesses.length > 0 ? '#c62828' : '#64748b' }}>
+              {weaknesses.length}
+            </div>
+            <div style={styles.statLabel}>Development Areas</div>
+            <div style={styles.statSub}>Sections below 65%</div>
+          </div>
+        </>
+      )}
+
+      {isPerformance && (
+        <>
+          <div style={styles.statCard}>
+            <div style={styles.statValueSmall}>13</div>
+            <div style={styles.statLabel}>Sections</div>
+            <div style={styles.statSub}>8 orientation + 5 acumen</div>
+          </div>
+          <div style={styles.statCard}>
+            <div style={styles.statValueSmall}>Mixed</div>
+            <div style={styles.statLabel}>Scoring</div>
+            <div style={styles.statSub}>Forced-choice + single-select</div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+
+  const renderExecutiveSummaryBlock = () => (
+    <div style={styles.section}>
+      <h2 style={styles.sectionTitle}>Executive Summary</h2>
+      <div style={styles.summaryBox}>
+        <p style={styles.summaryText}>{generateExecutiveSummary()}</p>
+        {/* P0 — visible criterion-referenced footnote */}
+        <p style={styles.criterionNote}>
+          Criterion-referenced. Scores reflect the proportion of assessed criteria the candidate demonstrated — not a percentile against a reference population.
+        </p>
+      </div>
+      {hasLowDiscriminationNotice && (
+        <div style={styles.warningDisclaimer}>
+          <strong>Low-discrimination notice:</strong> {lowDiscriminationCompetencies.length} of {competencyList.length} competencies show low discrimination in this cohort. At high overall scores, the assessment may not separate top performers reliably. Interpret rankings between high scorers with caution.
+        </div>
+      )}
+    </div>
+  );
+
+  const renderOverviewPanel = () => (
+    <div>
+      {hasBothStrengthsAndDev ? (
+        <div style={styles.splitGrid}>
+          <div style={styles.splitCard}>
+            <p style={styles.splitCardTitle}>Strengths</p>
+            <p style={styles.splitCardSub}>Sections at or above 75%</p>
+            <ul style={styles.splitList}>
+              {strengths.map((s, i) => (
+                <li key={i} style={styles.splitItem}>
+                  <span style={styles.splitItemName}>{s.category}</span>
+                  <span style={{ ...styles.splitItemScore, color: getLevelColor(s.percentage) }}>{Math.round(s.percentage)}%</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div style={styles.splitCard}>
+            <p style={styles.splitCardTitle}>Development Areas</p>
+            <p style={styles.splitCardSub}>Sections below 65%</p>
+            <ul style={styles.splitList}>
+              {weaknesses.map((w, i) => (
+                <li key={i} style={styles.splitItem}>
+                  <span style={styles.splitItemName}>{w.category}</span>
+                  <span style={{ ...styles.splitItemScore, color: getLevelColor(w.percentage) }}>{Math.round(w.percentage)}%</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      ) : (
+        <>
+          {strengths.length > 0 && (
+            <div style={styles.splitCard}>
+              <p style={styles.splitCardTitle}>Strengths</p>
+              <p style={styles.splitCardSub}>Sections at or above 75%</p>
+              <ul style={styles.splitList}>
+                {strengths.map((s, i) => (
+                  <li key={i} style={styles.splitItem}>
+                    <span style={styles.splitItemName}>{s.category}</span>
+                    <span style={{ ...styles.splitItemScore, color: getLevelColor(s.percentage) }}>{Math.round(s.percentage)}%</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {weaknesses.length > 0 && (
+            <div style={{ ...styles.splitCard, marginTop: strengths.length > 0 ? '16px' : 0 }}>
+              <p style={styles.splitCardTitle}>Development Areas</p>
+              <p style={styles.splitCardSub}>Sections below 65%</p>
+              <ul style={styles.splitList}>
+                {weaknesses.map((w, i) => (
+                  <li key={i} style={styles.splitItem}>
+                    <span style={styles.splitItemName}>{w.category}</span>
+                    <span style={{ ...styles.splitItemScore, color: getLevelColor(w.percentage) }}>{Math.round(w.percentage)}%</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+
+      {profileShape && (
+        <div style={{ ...styles.disclaimer, marginTop: '16px' }}>
+          <strong>Profile shape:</strong> {profileShape.label} — {profileShape.note}. {normalizedCategoryScores.length > 0 ? `Spread of ${Math.round(Math.max(...normalizedCategoryScores.map(c => c.percentage)) - Math.min(...normalizedCategoryScores.map(c => c.percentage)))} points between highest and lowest section.` : ''}
+        </div>
+      )}
+
+      {/* P1 — Suggested Next Steps synthesized from weakest sections */}
+      {synthesizedNextSteps.length > 0 && (
+        <div style={styles.nextStepsCard}>
+          <p style={styles.nextStepsTitle}>Suggested Next Steps</p>
+          <ul style={styles.nextStepsList}>
+            {synthesizedNextSteps.map((step, i) => (
+              <li key={i} style={{ marginBottom: '6px' }}>
+                <strong>{step.section} ({Math.round(step.percentage)}%):</strong> {step.implication}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {recommendations.length > 0 && (
+        <div style={{ marginTop: '20px' }}>
+          <h3 style={{ ...styles.sectionTitle, fontSize: '16px', marginBottom: '12px' }}>Recommendations</h3>
+          <div style={styles.recommendationGrid}>
+            {recommendations.map((rec, index) => (
+              <div key={index} style={styles.recommendationCard}>
+                <div style={styles.recommendationHeader}>
+                  <span style={styles.recommendationNumber}>{index + 1}</span>
+                  <span style={styles.recommendationPriority}>{rec.priority || 'Medium'} Priority</span>
+                </div>
+                <p style={styles.recommendationText}>{rec.recommendation || rec.text || rec.description || ''}</p>
+                {rec.action && <p style={styles.recommendationAction}><strong>Action:</strong> {rec.action}</p>}
+                {rec.impact && <p style={styles.recommendationImpact}><strong>Impact:</strong> {rec.impact}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderCompetenciesPanel = () => (
+    <div>
+      {result?.competencySummary ? (
+        <>
+          {/* P2 — cohort legend */}
+          <div style={styles.cohortLegend}>
+            <span><span style={styles.legendSwatch} />Candidate score</span>
+            <span><span style={styles.legendBandSwatch} />Cohort range (min–max)</span>
+            <span style={{ marginLeft: 'auto' }}>n = {result.competencySummary?.competencies?.[0]?.cohort?.n ?? '—'} · cohort</span>
+          </div>
+          <CompetencyReport
+            data={result.competencySummary}
+            mode="single"
+            compact
+            title="Competency Profile"
+            subtitle="Item-level competency breakdown. Each competency is scored against the full cohort that has taken this assessment."
+          />
+        </>
+      ) : (
+        <div style={styles.emptyState}>
+          <p style={styles.emptyStateSub}>No competency cohort data is available for this attempt.</p>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderSectionsPanel = () => (
+    <div>
+      {sortedSections.length > 0 ? (
+        <>
+          <h3 style={{ ...styles.sectionTitle, fontSize: '16px', margin: '0 0 8px' }}>Section Analysis</h3>
+          <p style={styles.sectionSubtitle}>
+            Ordered weakest-first so the most actionable areas are at the top. Supervisor implication is shown by default; expand for definition and narrative.
+          </p>
+          <div style={styles.sectionCardGrid}>
+            {sortedSections.map((section, index) => renderSectionCard(section, index, index === 0))}
+          </div>
+        </>
+      ) : (
+        <div style={styles.emptyState}>
+          <p style={styles.emptyStateSub}>No section-level data available for this report.</p>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderBehaviourPanel = () => (
+    <div style={styles.behavioralSection}>
+      <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#0a1929', margin: '0 0 16px 0', paddingBottom: '12px', borderBottom: '2px solid #e2e8f0' }}>
+        Behavioral Matrix
+      </h3>
+      {renderBehavioralSection()}
+    </div>
+  );
+
+  const renderHowToReadContent = () => (
+    <div>
+      <p style={{ ...styles.sectionSubtitle, margin: '0 0 12px' }}>
+        Scores are <strong>criterion-referenced</strong> — they represent the proportion of available points the candidate earned. They are not normed against a reference population, so a score of 65% means the candidate demonstrated 65% of the assessed criteria, not that they outperformed 65% of a group.
+      </p>
+      <div style={styles.bandPanel}>
+        <p style={styles.bandPanelTitle}>Performance Bands</p>
+        <p style={styles.bandPanelSub}>Bands are applied consistently across every assessment on this platform.</p>
+        <div style={styles.bandGrid}>
+          {bandDefs.map((band) => (
+            <div key={band.key} style={styles.bandRow}>
+              <span style={{
+                ...styles.bandChip,
+                background: band.bg,
+                color: band.color,
+                border: `1px solid ${band.color}`
+              }}>
+                {band.label}
+              </span>
+              <div style={styles.bandText}>
+                <div style={styles.bandRange}>{band.range}</div>
+                {band.description}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      {isCognitive && (
+        <div style={{ ...styles.disclaimer, marginTop: '12px' }}>
+          <strong>About this report:</strong> Cognitive ability assessment measures reasoning capacity at a point in time. It is a directional signal, not a diagnostic. Scores should be used alongside other evidence of capability (performance, portfolio, interviews), not in isolation.
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div style={styles.container}>
       <style>{`
         @media print {
           .no-print { display: none !important; }
+          .print-only { display: block !important; }
+          .screen-only { display: none !important; }
           .section-card-print, [data-print-card] {
             break-inside: avoid;
             page-break-inside: avoid;
           }
+          .print-only-inline { display: block !important; }
           body { background: white; }
+        }
+        @media screen {
+          .print-only { display: none !important; }
         }
       `}</style>
 
-      {/* ZONE 1 — HEADER */}
-      <div style={styles.header}>
-        <h1 style={styles.title}>Assessment Report</h1>
-        <div style={styles.headerGrid}>
-          <div><span style={styles.label}>Candidate:</span> <span style={styles.value}>{candidateName}</span></div>
-          {candidateEmail && <div><span style={styles.label}>Email:</span> <span style={styles.value}>{candidateEmail}</span></div>}
-          <div><span style={styles.label}>Assessment:</span> <span style={styles.value}>{assessmentName}</span></div>
-          <div><span style={styles.label}>Completed:</span> <span style={styles.value}>{formatDate(completedAt)}</span></div>
-          <div><span style={styles.label}>{isCognitive ? 'Proctoring Risk:' : 'Risk Level:'}</span> <span style={styles.value}>{riskLevel}</span></div>
-
-          <div style={styles.headerMetaRow}>
-            <span>Report ID: {safeText(result?.id || result?.result_id || 'Not available')}</span>
-            <span>Generated: {formatDateTime(new Date().toISOString())}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* ZONE 2 — SNAPSHOT */}
-      <div style={styles.statsGrid}>
-        <div style={styles.statCard}>
-          <div style={styles.statValue}>{Math.round(overallScore)}%</div>
-          <div style={styles.statLabel}>Overall Score</div>
-          <div style={{ ...styles.statBadge, backgroundColor: getLevelColor(overallScore), color: '#fff' }}>
-            {getLevelLabel(overallScore)}
-          </div>
-        </div>
-
-        {isCognitive && (
-          <>
-            <div style={styles.statCard}>
-              <div style={styles.statValueSmall}>{normalizedCategoryScores.length}</div>
-              <div style={styles.statLabel}>Sections Assessed</div>
-              <div style={styles.statSub}>Across cognitive factors</div>
-            </div>
-            <div style={styles.statCard}>
-              <div style={{ ...styles.statValueSmall, color: '#0b2a4e' }}>
-                {normalizedCategoryScores.length > 0
-                  ? `${Math.round(Math.max(...normalizedCategoryScores.map(c => c.percentage)))}%`
-                  : '—'}
-              </div>
-              <div style={styles.statLabel}>Highest Section</div>
-              <div style={styles.statSub}>
-                {normalizedCategoryScores.length > 0
-                  ? normalizedCategoryScores.reduce((a, b) => a.percentage > b.percentage ? a : b).category
-                  : '—'}
-              </div>
-            </div>
-            <div style={styles.statCard}>
-              <div style={{ ...styles.statValueSmall, color: '#0b2a4e' }}>
-                {normalizedCategoryScores.length > 0
-                  ? `${Math.round(Math.min(...normalizedCategoryScores.map(c => c.percentage)))}%`
-                  : '—'}
-              </div>
-              <div style={styles.statLabel}>Lowest Section</div>
-              <div style={styles.statSub}>
-                {normalizedCategoryScores.length > 0
-                  ? normalizedCategoryScores.reduce((a, b) => a.percentage < b.percentage ? a : b).category
-                  : '—'}
-              </div>
-            </div>
-          </>
-        )}
-
-        {!isCognitive && !isPerformance && (
-          <>
-            <div style={styles.statCard}>
-              <div style={styles.statValueSmall}>{normalizedCategoryScores.length}</div>
-              <div style={styles.statLabel}>Sections Assessed</div>
-              <div style={styles.statSub}>Across competencies</div>
-            </div>
-            <div style={styles.statCard}>
-              <div style={{ ...styles.statValueSmall, color: '#2e7d32' }}>
-                {strengths.length}
-              </div>
-              <div style={styles.statLabel}>Strengths</div>
-              <div style={styles.statSub}>Sections at 75%+</div>
-            </div>
-            <div style={styles.statCard}>
-              <div style={{ ...styles.statValueSmall, color: '#c62828' }}>
-                {weaknesses.length}
-              </div>
-              <div style={styles.statLabel}>Development Areas</div>
-              <div style={styles.statSub}>Sections below 65%</div>
-            </div>
-          </>
-        )}
+      {/* ===== INTERACTIVE (screen) ===== */}
+      <div className="screen-only">
+        {renderHeader()}
+        {renderSnapshot()}
 
         {isPerformance && (
-          <>
-            <div style={styles.statCard}>
-              <div style={styles.statValueSmall}>13</div>
-              <div style={styles.statLabel}>Sections</div>
-              <div style={styles.statSub}>8 orientation + 5 acumen</div>
-            </div>
-            <div style={styles.statCard}>
-              <div style={styles.statValueSmall}>Mixed</div>
-              <div style={styles.statLabel}>Scoring</div>
-              <div style={styles.statSub}>Forced-choice + single-select</div>
-            </div>
-          </>
-        )}
-      </div>
-
-      {isPerformance && (
-        <div style={styles.section}>
-          <h2 style={styles.sectionTitle}>Performance Profile</h2>
-          <p style={styles.sectionSubtitle}>
-            This assessment combines two distinct measures. The scores below are separated so they can be interpreted independently.
-          </p>
-          {renderPerformanceSplit()}
-        </div>
-      )}
-
-      {/* ZONE 3 — EXECUTIVE SUMMARY */}
-      <div style={styles.section}>
-        <h2 style={styles.sectionTitle}>Executive Summary</h2>
-        <div style={styles.summaryBox}>
-          <p style={styles.summaryText}>{generateExecutiveSummary()}</p>
-        </div>
-      </div>
-
-      {/* ZONE 4 — TABBED FINDINGS */}
-      <div style={styles.section}>
-        <div style={styles.tabBar} role="tablist" className="no-print">
-          {TABS.map(t => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={activeTab === t.id}
-              onClick={() => setActiveTab(t.id)}
-              style={styles.tabButton(activeTab === t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Overview */}
-        {activeTab === 'overview' && (
-          <div>
-            {hasBothStrengthsAndDev ? (
-              <div style={styles.splitGrid}>
-                <div style={styles.splitCard}>
-                  <p style={styles.splitCardTitle}>Strengths</p>
-                  <p style={styles.splitCardSub}>Sections at or above 75%</p>
-                  <ul style={styles.splitList}>
-                    {strengths.map((s, i) => (
-                      <li key={i} style={styles.splitItem}>
-                        <span style={styles.splitItemName}>{s.category}</span>
-                        <span style={{ ...styles.splitItemScore, color: getLevelColor(s.percentage) }}>{Math.round(s.percentage)}%</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div style={styles.splitCard}>
-                  <p style={styles.splitCardTitle}>Development Areas</p>
-                  <p style={styles.splitCardSub}>Sections below 65%</p>
-                  <ul style={styles.splitList}>
-                    {weaknesses.map((w, i) => (
-                      <li key={i} style={styles.splitItem}>
-                        <span style={styles.splitItemName}>{w.category}</span>
-                        <span style={{ ...styles.splitItemScore, color: getLevelColor(w.percentage) }}>{Math.round(w.percentage)}%</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            ) : (
-              <>
-                {strengths.length > 0 && (
-                  <div style={styles.splitCard}>
-                    <p style={styles.splitCardTitle}>Strengths</p>
-                    <p style={styles.splitCardSub}>Sections at or above 75%</p>
-                    <ul style={styles.splitList}>
-                      {strengths.map((s, i) => (
-                        <li key={i} style={styles.splitItem}>
-                          <span style={styles.splitItemName}>{s.category}</span>
-                          <span style={{ ...styles.splitItemScore, color: getLevelColor(s.percentage) }}>{Math.round(s.percentage)}%</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {weaknesses.length > 0 && (
-                  <div style={styles.splitCard}>
-                    <p style={styles.splitCardTitle}>Development Areas</p>
-                    <p style={styles.splitCardSub}>Sections below 65%</p>
-                    <ul style={styles.splitList}>
-                      {weaknesses.map((w, i) => (
-                        <li key={i} style={styles.splitItem}>
-                          <span style={styles.splitItemName}>{w.category}</span>
-                          <span style={{ ...styles.splitItemScore, color: getLevelColor(w.percentage) }}>{Math.round(w.percentage)}%</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </>
-            )}
-
-            {profileShape && (
-              <div style={{ ...styles.disclaimer, marginTop: '16px' }}>
-                <strong>Profile shape:</strong> {profileShape.label} — {profileShape.note}. {normalizedCategoryScores.length > 0 ? `Spread of ${Math.round(Math.max(...normalizedCategoryScores.map(c => c.percentage)) - Math.min(...normalizedCategoryScores.map(c => c.percentage)))} points between highest and lowest section.` : ''}
-              </div>
-            )}
-
-            {recommendations.length > 0 && (
-              <div style={{ marginTop: '20px' }}>
-                <h3 style={{ ...styles.sectionTitle, fontSize: '16px', marginBottom: '12px' }}>Recommendations</h3>
-                <div style={styles.recommendationGrid}>
-                  {recommendations.map((rec, index) => (
-                    <div key={index} style={styles.recommendationCard}>
-                      <div style={styles.recommendationHeader}>
-                        <span style={styles.recommendationNumber}>{index + 1}</span>
-                        <span style={styles.recommendationPriority}>{rec.priority || 'Medium'} Priority</span>
-                      </div>
-                      <p style={styles.recommendationText}>{rec.recommendation || rec.text || rec.description || ''}</p>
-                      {rec.action && <p style={styles.recommendationAction}><strong>Action:</strong> {rec.action}</p>}
-                      {rec.impact && <p style={styles.recommendationImpact}><strong>Impact:</strong> {rec.impact}</p>}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Competencies */}
-        {activeTab === 'competencies' && (
-          <div>
-            {result?.competencySummary ? (
-              <CompetencyReport
-                data={result.competencySummary}
-                mode="single"
-                compact
-                title="Competency Profile"
-                subtitle="Item-level competency breakdown. Each competency is scored against the full cohort that has taken this assessment."
-              />
-            ) : (
-              <div style={styles.emptyState}>
-                <p style={styles.emptyStateSub}>No competency cohort data is available for this attempt.</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Sections */}
-        {activeTab === 'sections' && (
-          <div>
-            {sortedSections.length > 0 ? (
-              <>
-                <h3 style={{ ...styles.sectionTitle, fontSize: '16px', margin: '0 0 8px' }}>Section Analysis</h3>
-                <p style={styles.sectionSubtitle}>
-                  Each section below shows what it measures, what the score suggests, and what the supervisor should consider. Sections are ordered weakest-first so the most actionable areas are at the top.
-                </p>
-                <div style={styles.sectionCardGrid}>
-                  {sortedSections.map((section, index) => renderSectionCard(section, index))}
-                </div>
-              </>
-            ) : (
-              <div style={styles.emptyState}>
-                <p style={styles.emptyStateSub}>No section-level data available for this report.</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Behaviour */}
-        {activeTab === 'behaviour' && (
-          <div style={styles.behavioralSection}>
-            <h3 style={{ fontSize: '18px', fontWeight: '600', color: '#0a1929', margin: '0 0 16px 0', paddingBottom: '12px', borderBottom: '2px solid #e2e8f0' }}>
-              Behavioral Matrix
-            </h3>
-            {renderBehavioralSection()}
-          </div>
-        )}
-      </div>
-
-      {/* ZONE 5 — HOW TO READ THIS REPORT */}
-      <div style={styles.collapsible}>
-        <button
-          type="button"
-          onClick={() => setShowHowToRead(v => !v)}
-          style={styles.collapsibleHeader}
-          aria-expanded={showHowToRead}
-          className="no-print"
-        >
-          <span>How to Read This Report</span>
-          <span>{showHowToRead ? '▲' : '▼'}</span>
-        </button>
-        {showHowToRead && (
-          <div style={styles.collapsibleBody}>
-            <p style={{ ...styles.sectionSubtitle, margin: '0 0 12px' }}>
-              Scores are <strong>criterion-referenced</strong> — they represent the proportion of available points the candidate earned. They are not normed against a reference population, so a score of 65% means the candidate demonstrated 65% of the assessed criteria, not that they outperformed 65% of a group.
+          <div style={styles.section}>
+            <h2 style={styles.sectionTitle}>Performance Profile</h2>
+            <p style={styles.sectionSubtitle}>
+              This assessment combines two distinct measures. The scores below are separated so they can be interpreted independently.
             </p>
-            <div style={styles.bandPanel}>
-              <p style={styles.bandPanelTitle}>Performance Bands</p>
-              <p style={styles.bandPanelSub}>Bands are applied consistently across every assessment on this platform.</p>
-              <div style={styles.bandGrid}>
-                {bandDefs.map((band) => (
-                  <div key={band.key} style={styles.bandRow}>
-                    <span style={{
-                      ...styles.bandChip,
-                      background: band.bg,
-                      color: band.color,
-                      border: `1px solid ${band.color}`
-                    }}>
-                      {band.label}
-                    </span>
-                    <div style={styles.bandText}>
-                      <div style={styles.bandRange}>{band.range}</div>
-                      {band.description}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            {isCognitive && (
-              <div style={{ ...styles.disclaimer, marginTop: '12px' }}>
-                <strong>About this report:</strong> Cognitive ability assessment measures reasoning capacity at a point in time. It is a directional signal, not a diagnostic. Scores should be used alongside other evidence of capability (performance, portfolio, interviews), not in isolation.
-              </div>
-            )}
+            {renderPerformanceSplit()}
           </div>
         )}
+
+        {renderExecutiveSummaryBlock()}
+
+        {/* ZONE 4 — TABBED FINDINGS */}
+        <div style={styles.section}>
+          <div style={styles.tabBar} role="tablist" className="no-print">
+            {TABS.map(t => (
+              <button
+                key={t.id}
+                role="tab"
+                aria-selected={activeTab === t.id}
+                onClick={() => setActiveTab(t.id)}
+                style={styles.tabButton(activeTab === t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {activeTab === 'overview' && renderOverviewPanel()}
+          {activeTab === 'competencies' && renderCompetenciesPanel()}
+          {activeTab === 'sections' && renderSectionsPanel()}
+          {activeTab === 'behaviour' && renderBehaviourPanel()}
+        </div>
+
+        {/* ZONE 5 — HOW TO READ THIS REPORT */}
+        <div style={styles.collapsible}>
+          <button
+            type="button"
+            onClick={() => setShowHowToRead(v => !v)}
+            style={styles.collapsibleHeader}
+            aria-expanded={showHowToRead}
+            className="no-print"
+          >
+            <span>How to Read This Report</span>
+            <span>{showHowToRead ? '▲' : '▼'}</span>
+          </button>
+          {showHowToRead && (
+            <div style={styles.collapsibleBody}>
+              {renderHowToReadContent()}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ===== PRINT-ONLY MIRROR: all tabs + expanded How to Read ===== */}
+      <div className="print-only" aria-hidden="true">
+        {renderHeader()}
+        {renderSnapshot()}
+        {isPerformance && (
+          <div style={styles.section}>
+            <h2 style={styles.sectionTitle}>Performance Profile</h2>
+            {renderPerformanceSplit()}
+          </div>
+        )}
+        {renderExecutiveSummaryBlock()}
+
+        <div style={styles.section}>
+          <h2 style={styles.sectionTitle}>Overview</h2>
+          {renderOverviewPanel()}
+        </div>
+
+        <div style={styles.section}>
+          <h2 style={styles.sectionTitle}>Competencies</h2>
+          {renderCompetenciesPanel()}
+        </div>
+
+        <div style={styles.section}>
+          <h2 style={styles.sectionTitle}>Sections</h2>
+          {renderSectionsPanel()}
+        </div>
+
+        <div style={styles.section}>
+          <h2 style={styles.sectionTitle}>Behaviour</h2>
+          {renderBehaviourPanel()}
+        </div>
+
+        <div style={styles.collapsible}>
+          <div style={styles.collapsibleHeader}>
+            <span>How to Read This Report</span>
+          </div>
+          <div style={styles.collapsibleBody}>
+            {renderHowToReadContent()}
+          </div>
+        </div>
       </div>
     </div>
   );
