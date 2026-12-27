@@ -1,7 +1,6 @@
 // components/reports/StratavaxReport.js
 // Zones: Header · Snapshot · Executive Summary · Tabbed Findings · How to Read
-// Improvements: P0/P1/P2 bundle (governance footnote, print-all-tabs, Overview next steps,
-// low-discrimination notice, collapsible section cards, Behaviour risk fold, cohort legend).
+// Complete file with alignment polish and deduplicated cohort n= meta.
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabase/client';
 import CompetencyReport from './CompetencyReport';
@@ -181,7 +180,7 @@ const styles = {
   splitItemScore: { fontWeight: '700', fontSize: '15px' },
   splitEmpty: { fontSize: '13px', color: '#94a3b8', fontStyle: 'italic', margin: 0 },
   sectionCardGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '18px' },
-  sectionCard: { background: 'white', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', overflow: 'hidden' },
+  sectionCard: { background: 'white', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', overflow: 'hidden', display: 'flex', flexDirection: 'column' },
   sectionCardHeader: { padding: '18px 22px 14px 22px', borderBottom: '1px solid #f1f5f9' },
   sectionCardTopRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '10px' },
   sectionCardName: { fontSize: '16px', fontWeight: '700', color: '#0f172a', margin: 0 },
@@ -190,12 +189,12 @@ const styles = {
   sectionCardBar: { height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginTop: '12px' },
   sectionCardBarFill: { height: '100%', borderRadius: '4px', transition: 'width 0.5s ease' },
   sectionCardMeta: { fontSize: '12px', color: '#94a3b8', marginTop: '8px', fontFamily: 'monospace' },
-  sectionCardBody: { padding: '16px 22px 20px 22px' },
+  sectionCardBody: { padding: '16px 22px 20px 22px', display: 'flex', flexDirection: 'column', flex: 1 },
   sectionCardLabel: { fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.06em', color: '#94a3b8', marginBottom: '6px', marginTop: 0, display: 'block' },
   sectionCardDefinition: { fontSize: '13px', color: '#64748b', lineHeight: 1.6, margin: '0 0 14px 0', fontStyle: 'italic' },
   sectionCardSummary: { fontSize: '14px', color: '#1e293b', lineHeight: 1.65, margin: '0 0 14px 0' },
   sectionCardImplication: { fontSize: '13px', color: '#334155', lineHeight: 1.6, margin: 0, padding: '12px 14px', background: '#f8fafc', borderRadius: '8px', borderLeft: '3px solid #6366f1' },
-  sectionExpandToggle: { width: '100%', textAlign: 'left', padding: '10px 14px', margin: '12px 0 0 0', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: '#475569', display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
+  sectionExpandToggle: { width: '100%', textAlign: 'left', padding: '10px 14px', margin: 'auto 0 0 0', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: '#475569', display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   sectionExpandBody: { marginTop: '12px', paddingTop: '12px', borderTop: '1px dashed #e2e8f0' },
   lowestBadge: { display: 'inline-block', padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 700, background: '#fee2e2', color: '#991b1b', marginLeft: '8px', verticalAlign: 'middle' },
   recommendationGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' },
@@ -469,12 +468,12 @@ export default function StratavaxReport({
   const profileShape = getProfileShape();
   const hasBothStrengthsAndDev = strengths.length > 0 && weaknesses.length > 0;
 
-  // P1 — Low-discrimination count from competencySummary
+  // Low-discrimination count from competencySummary
   const competencyList = result?.competencySummary?.competencies || [];
   const lowDiscriminationCompetencies = competencyList.filter(c => (c?.cohort?.discrimination || '').toLowerCase() === 'low');
   const hasLowDiscriminationNotice = lowDiscriminationCompetencies.length >= 2;
 
-  // P1 — Suggested Next Steps synthesized from weakest sections' implications
+  // Suggested Next Steps from weakest sections' implications
   const weakestForNextSteps = [...sortedSections].slice(0, 2);
   const synthesizedNextSteps = weakestForNextSteps.map(sec => {
     const { implication } = getSectionNarratives(sec.category, sec.percentage);
@@ -510,7 +509,6 @@ export default function StratavaxReport({
 
     return (
       <>
-        {/* 7 stat cards — Risk Level folded into summary row to avoid orphan 8th card */}
         <div style={styles.behavioralStats}>
           <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Total Time</span><span style={styles.behavioralValue}>{totalTime}</span></div>
           <div style={styles.behavioralStat}><span style={styles.behavioralLabel}>Avg Time / Question</span><span style={styles.behavioralValue}>{avgTimePerQuestion}</span></div>
@@ -726,12 +724,12 @@ export default function StratavaxReport({
             <span>{isExpanded ? '▲' : '▼'}</span>
           </button>
 
-          {(isExpanded || true) && (
-            <div style={isExpanded ? styles.sectionExpandBody : { display: 'none' }} className="print-only-inline">
+          {isExpanded && (
+            <div style={styles.sectionExpandBody}>
               <span style={styles.sectionCardLabel}>What this measures</span>
               <p style={styles.sectionCardDefinition}>{definition}</p>
               <span style={styles.sectionCardLabel}>What the score suggests</span>
-              <p style={styles.sectionCardSummary} style={{ marginBottom: 0 }}>{summary}</p>
+              <p style={{ ...styles.sectionCardSummary, marginBottom: 0 }}>{summary}</p>
             </div>
           )}
         </div>
@@ -746,7 +744,6 @@ export default function StratavaxReport({
     { id: 'behaviour', label: 'Behaviour' },
   ];
 
-  // Shared blocks rendered both interactively and in print
   const renderHeader = () => (
     <div style={styles.header}>
       <h1 style={styles.title}>Assessment Report</h1>
@@ -856,7 +853,6 @@ export default function StratavaxReport({
       <h2 style={styles.sectionTitle}>Executive Summary</h2>
       <div style={styles.summaryBox}>
         <p style={styles.summaryText}>{generateExecutiveSummary()}</p>
-        {/* P0 — visible criterion-referenced footnote */}
         <p style={styles.criterionNote}>
           Criterion-referenced. Scores reflect the proportion of assessed criteria the candidate demonstrated — not a percentile against a reference population.
         </p>
@@ -937,7 +933,6 @@ export default function StratavaxReport({
         </div>
       )}
 
-      {/* P1 — Suggested Next Steps synthesized from weakest sections */}
       {synthesizedNextSteps.length > 0 && (
         <div style={styles.nextStepsCard}>
           <p style={styles.nextStepsTitle}>Suggested Next Steps</p>
@@ -976,11 +971,10 @@ export default function StratavaxReport({
     <div>
       {result?.competencySummary ? (
         <>
-          {/* P2 — cohort legend */}
+          {/* Legend only — n=40·cohort is shown once in the CompetencyReport header */}
           <div style={styles.cohortLegend}>
             <span><span style={styles.legendSwatch} />Candidate score</span>
             <span><span style={styles.legendBandSwatch} />Cohort range (min–max)</span>
-            <span style={{ marginLeft: 'auto' }}>n = {result.competencySummary?.competencies?.[0]?.cohort?.n ?? '—'} · cohort</span>
           </div>
           <CompetencyReport
             data={result.competencySummary}
