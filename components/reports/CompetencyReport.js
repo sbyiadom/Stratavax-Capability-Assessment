@@ -1,8 +1,7 @@
 // components/reports/CompetencyReport.js
 // Phase 6 — Competency Reports
 // Phase 6.5 — Renders the top-level narrative when present.
-// Updated: adds opt-in `compact` prop to hide per-row discrimination tags
-// and per-row cohort meta (keeps the hatched bar & header cohort meta).
+// Updated: opt-in `compact` prop + numeric cohort range in meta + dot clamp.
 //
 // Pure presentational component.
 // Consumes the payload shape from /api/reports/competency-summary or
@@ -239,7 +238,7 @@ const styles = {
   },
   bandTrack: {
     position: 'relative',
-    height: '14px', // Muted from 24px so it doesn't compete visually with the 8px score bars
+    height: '14px',
     background: '#f1f5f9',
     borderRadius: '6px',
     overflow: 'hidden',
@@ -473,7 +472,8 @@ function SingleCompetencyRow({ competency, isLast, compact = false }) {
   const bandLeft = hasBand ? Math.max(0, Math.min(100, Number(cohortMin))) : 0;
   const bandRight = hasBand ? Math.max(0, Math.min(100, Number(cohortMax))) : 0;
   const bandWidth = hasBand ? Math.max(0.5, bandRight - bandLeft) : 0;
-  const markerLeft = Math.max(0, Math.min(100, pct));
+  // Clamp marker dot slightly inside track so 100% doesn't visually clip right edge
+  const markerLeft = Math.max(1, Math.min(99, pct));
 
   return (
     <div style={isLast ? styles.singleRowLast : styles.singleRow}>
@@ -514,7 +514,7 @@ function SingleCompetencyRow({ competency, isLast, compact = false }) {
                 ...styles.bandMarkerDot,
                 left: `${markerLeft}%`,
               }}
-              title={`This candidate: ${fmtPct(pct)}`}
+              title={`This candidate: ${fmtPct(pct)} (cohort ${Math.round(bandLeft)}%–${Math.round(bandRight)}%)`}
             />
           </div>
           <div style={styles.bandLabels}>
@@ -533,7 +533,7 @@ function SingleCompetencyRow({ competency, isLast, compact = false }) {
           <span style={styles.cohortMetaText}>
             {rawScore} / {maxPossible} pts
             {questionCount > 0 ? ` · ${questionCount} questions` : ''}
-            {!compact && hasBand ? ` · cohort n=${cohortN}` : ''}
+            {!compact && hasBand ? ` · cohort ${Math.round(bandLeft)}%–${Math.round(bandRight)}% (n=${cohortN})` : ''}
           </span>
         </div>
         {!compact && discStyle && (
