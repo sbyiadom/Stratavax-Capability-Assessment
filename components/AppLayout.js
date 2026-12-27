@@ -9,6 +9,7 @@ import SupervisorNotificationsBell from "./SupervisorNotificationsBell";
 
 const Icons = {
   Menu: () => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>),
+  Close: () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>),
 };
 
 // ============================================================
@@ -99,10 +100,22 @@ function SupervisorSidebar({ isOpen, toggleSidebar, handleLogout, userRole }) {
   };
 
   return (
-    <div style={{ ...stylesSupervisorSidebar.sidebar, transform: isOpen ? 'translateX(0)' : 'translateX(-100%)' }}>
+    <div
+      style={{ ...stylesSupervisorSidebar.sidebar, transform: isOpen ? 'translateX(0)' : 'translateX(-100%)' }}
+      className="app-sidebar no-print"
+    >
       <div style={stylesSupervisorSidebar.logoArea}>
         <div style={stylesSupervisorSidebar.logoIcon}>S</div>
         <span style={stylesSupervisorSidebar.logoText}>Stratavax</span>
+        {typeof window !== 'undefined' && window.innerWidth < 768 && (
+          <button
+            onClick={toggleSidebar}
+            style={stylesSupervisorSidebar.closeBtn}
+            aria-label="Close menu"
+          >
+            <Icons.Close />
+          </button>
+        )}
       </div>
 
       <nav style={stylesSupervisorSidebar.nav}>
@@ -144,7 +157,8 @@ const stylesSupervisorSidebar = {
   sidebar: { position: 'fixed', top: 0, left: 0, width: '260px', height: '100vh', background: SUPERVISOR_COLORS.sidebarBg, color: 'white', zIndex: 1000, transition: 'transform 0.3s ease', display: 'flex', flexDirection: 'column', overflowY: 'auto' },
   logoArea: { padding: '20px 20px 10px 20px', display: 'flex', alignItems: 'center', gap: '12px', borderBottom: '1px solid rgba(255,255,255,0.1)' },
   logoIcon: { width: '36px', height: '36px', background: SUPERVISOR_COLORS.accent, borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '18px', fontWeight: 700 },
-  logoText: { fontSize: '18px', fontWeight: 700, letterSpacing: '-0.5px' },
+  logoText: { fontSize: '18px', fontWeight: 700, letterSpacing: '-0.5px', flex: 1 },
+  closeBtn: { background: 'transparent', border: 'none', color: 'rgba(255,255,255,0.75)', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center' },
   nav: { flex: 1, padding: '12px 12px 20px', display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto' },
   group: { display: 'flex', flexDirection: 'column', gap: '2px' },
   groupLabel: { fontSize: '10px', fontWeight: 700, color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '0.1em', padding: '8px 16px 4px' },
@@ -254,7 +268,11 @@ export default function AppLayout({ children, background, showNavigation = true 
   const toggleSidebar = () => setSidebarOpen(prev => !prev);
   const closeSidebar = () => setSidebarOpen(false);
 
-  if (!showNavigation) return <div style={{ minHeight: "100vh", background: background ? `url(${background}) center/cover no-repeat` : "#F1F5F9" }}>{children}</div>;
+  if (!showNavigation) return (
+    <div style={{ minHeight: "100vh", background: background ? `url(${background}) center/cover no-repeat` : "#F1F5F9" }}>
+      {children}
+    </div>
+  );
   if (loading) return <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>Loading...</div>;
 
   const showSidebar = userRole === "admin" || userRole === "supervisor" || userRole === "candidate";
@@ -264,14 +282,23 @@ export default function AppLayout({ children, background, showNavigation = true 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9' }}>
 
+      {/* Global print + UI rules */}
+      <style jsx global>{`
+        @media print {
+          .app-sidebar, .app-topbar, .no-print { display: none !important; }
+          body { background: white !important; }
+          main { padding: 0 !important; margin: 0 !important; }
+        }
+      `}</style>
+
       {/* Mobile Backdrop */}
       {isMobile && sidebarOpen && (
-        <div onClick={closeSidebar} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
+        <div onClick={closeSidebar} className="no-print" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
       {/* Sidebar Wrapper */}
       {showSidebar && (
-        <div style={{
+        <div className="app-sidebar no-print" style={{
           position: isMobile ? 'fixed' : 'relative',
           zIndex: 1000,
           height: '100vh',
@@ -299,7 +326,7 @@ export default function AppLayout({ children, background, showNavigation = true 
       {/* Main Content Area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflowX: 'hidden' }}>
         {userRole === "candidate" && (
-          <header style={styles.navBar}>
+          <header className="app-topbar no-print" style={styles.navBar}>
             <div style={styles.navContainer}>
               <div style={styles.navLeft}>
                 {isMobile && (
@@ -314,7 +341,7 @@ export default function AppLayout({ children, background, showNavigation = true 
         )}
 
         {userRole === "supervisor" && (
-          <header style={styles.navBar}>
+          <header className="app-topbar no-print" style={styles.navBar}>
             <div style={styles.navContainer}>
               <div style={styles.navLeft}>
                 {isMobile && (
