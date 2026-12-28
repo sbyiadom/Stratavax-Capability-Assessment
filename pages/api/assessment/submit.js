@@ -1,15 +1,10 @@
 // pages/api/assessment/submit.js
-// Version: submit-per-question-mode-v19 (self-assessment reflection + assessment_results mirror)
+// Version: submit-per-question-mode-v20 (startedAt hardening)
 //
-// v19: Adds assessment_results upsert for self-assessments so the reflection
-//      surfaces in the existing supervisor reports list (via report_data.mode = 'self').
-//      handleSelfAssessmentSubmit now reads answers from req.body.answers payload
-//      (as sent by the runner) instead of pre-persisted responses.
-//
-// v18: Adds `mode === 'self'` branch. Self-assessment sessions are scored
-//      by comparing self-rating (Likert) vs. evidence (scenario MCQ),
-//      grouping per competency, writing self_assessment_results and
-//      self_assessment_guidance. The supervised flow is unchanged.
+// v20 (2026-12-28): Duration is derived from server-side session.started_at
+//      (fallback session.created_at). The client-supplied startedAt is
+//      ignored for duration so a candidate cannot inflate the reported
+//      duration by passing an earlier timestamp.
 
 import { createClient } from "@supabase/supabase-js";
 import {
@@ -18,7 +13,7 @@ import {
 } from "../../../utils/scoring";
 import { calculateCompetencyScores } from "../../../utils/competencyScoring";
 
-const SUBMIT_BUILD = "submit-per-question-mode-v19";
+const SUBMIT_BUILD = "submit-per-question-mode-v20";
 
 const PRACTICAL_ASSESSMENT_IDS = [
   'c2bc4994-1c4a-4094-a763-8d9d560b759e',
@@ -416,8 +411,6 @@ async function handleSelfAssessmentSubmit({ serviceClient, user, session, sessio
 
     // 9. Write into assessment_results so the reflection surfaces in the
     //    existing supervisor reports list (via report_data.mode = 'self').
-    //    All NOT NULL columns satisfied: total_score, max_score,
-    //    category_scores, interpretations, assessment_version, scoring_version.
     try {
       const categoryScores = competencyResults.map((r) => ({
         category: r.competency,
@@ -531,7 +524,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { sessionId, autoSubmitted, proctoringData, startedAt } = req.body;
+    const { sessionId, autoSubmitted, proctoringData } = req.body;
 
     console.log(`[Submit] SessionId: ${sessionId}`);
 
@@ -851,14 +844,16 @@ export default async function handler(req, res) {
     if (riskScore >= 70) riskLevel = 'high';
     else if (riskScore >= 40) riskLevel = 'medium';
 
+    // ============================================================
+    // v20: Duration is derived from SERVER-side session.started_at
+    // (fallback session.created_at). Client-supplied startedAt is
+    // intentionally ignored so duration cannot be inflated.
+    // ============================================================
     const completedAt = new Date().toISOString();
     let assessmentStartedAt = null;
     let totalSeconds = 0;
 
-    if (startedAt) {
-      assessmentStartedAt = startedAt;
-      totalSeconds = Math.floor((new Date(completedAt) - new Date(startedAt)) / 1000);
-    } else if (session.started_at) {
+    if (session.started_at) {
       assessmentStartedAt = session.started_at;
       totalSeconds = Math.floor((new Date(completedAt) - new Date(session.started_at)) / 1000);
     } else if (session.created_at) {
