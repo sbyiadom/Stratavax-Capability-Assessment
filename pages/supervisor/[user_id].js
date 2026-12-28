@@ -535,7 +535,7 @@ export default function SupervisorUserReportPage() {
           </div>
 
           <section style={styles.behavioralMatrixSection}>
-            <h3 style={styles.matrixTitle}>🧠 Behavioral Matrix</h3>
+            <h3 style={styles.matrixTitle}>Behavioral Matrix</h3>
 
             <div style={styles.matrixTableWrapper}>
               <table style={styles.matrixTable}>
@@ -575,7 +575,7 @@ export default function SupervisorUserReportPage() {
                 {' '}(Score: {behavioralMetrics.riskScore})
                 {behavioralMetrics.isTimeAbnormal && (
                   <span style={{ color: '#f59e0b', marginLeft: '8px', fontSize: '11px' }}>
-                    ⚠️ Session left open
+                    Session left open
                   </span>
                 )}
               </span>
@@ -590,9 +590,6 @@ export default function SupervisorUserReportPage() {
   );
 }
 
-// ============================================================
-// STYLES
-// ============================================================
 const styles = {
   page: { minHeight: "100vh", background: "#f3f6fb", padding: "28px 16px 48px", color: "#172033", position: "relative", overflow: "hidden", fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif' },
   backgroundBlobOne: { position: "absolute", width: "420px", height: "420px", borderRadius: "999px", background: "rgba(20, 184, 166, 0.18)", top: "-160px", right: "-120px", filter: "blur(10px)" },
