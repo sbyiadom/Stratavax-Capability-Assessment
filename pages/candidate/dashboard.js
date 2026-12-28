@@ -106,7 +106,6 @@ function resolveFilterFromQuery(queryValue) {
   return "all";
 }
 
-// Clean inline icons — no color emoji
 const Icon = {
   Total: () => (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -156,7 +155,6 @@ export default function CandidateDashboard() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [viewport, setViewport] = useState({ isMobile: false, isTablet: false });
 
-  // Self-assessment status for the sidebar badge ("Done" / "Resume")
   const [selfAssessmentStatus, setSelfAssessmentStatus] = useState(null);
 
   const activeFilter = useMemo(
@@ -269,6 +267,18 @@ export default function CandidateDashboard() {
     return counts;
   }, [assessments]);
 
+  // Only pass counts to sidebar once data has actually loaded.
+  // Until then, filterCounts prop is null → sidebar renders no count badges (no 0 0 0 0 flicker).
+  const sidebarFilterCounts = assessments.length > 0 || stats.total > 0
+    ? {
+        all: assessments.length,
+        ready: filterCounts.ready,
+        in_progress: filterCounts.in_progress,
+        completed: filterCounts.completed,
+        blocked: filterCounts.blocked,
+      }
+    : null;
+
   if (authLoading || loading) {
     return (
       <div style={styles.loadingContainer}>
@@ -305,13 +315,7 @@ export default function CandidateDashboard() {
           activePath="/candidate/dashboard"
           onCloseMobile={() => setMobileNavOpen(false)}
           showCloseButton={viewport.isMobile}
-          filterCounts={{
-            all: assessments.length,
-            ready: filterCounts.ready,
-            in_progress: filterCounts.in_progress,
-            completed: filterCounts.completed,
-            blocked: filterCounts.blocked,
-          }}
+          filterCounts={sidebarFilterCounts}
           selfAssessmentStatus={selfAssessmentStatus}
         />
       </div>
