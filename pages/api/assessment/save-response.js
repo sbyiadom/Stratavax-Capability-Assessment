@@ -3,9 +3,10 @@
 // Phase 5.1: Metadata spread order fixed
 // Phase 5.2: Upsert to prevent race conditions
 // Phase 9 (2026-11-14): ACCUMULATE total_time_spent instead of overwriting.
-//   Previously set total_time_spent to the CURRENT question's time,
-//   which meant after 100 questions it showed only ~2 minutes.
-//   Now accumulates properly and mirrors into time_spent_seconds.
+// Phase 9.1 (2026-12-28): Time totals are now computed from SUM(time_spent_seconds)
+//   over responses for the session — naturally idempotent. A retried save that
+//   replays the same payload no longer double-adds time. answered_questions
+//   is still a recomputed count.
 
 import { createClient } from "@supabase/supabase-js";
 
@@ -149,28 +150,31 @@ export default async function handler(req, res) {
 
     // ============================================================
     // BUGFIX (Phase 9): ACCUMULATE time instead of overwriting.
-    //
-    // Old behavior: `total_time_spent` was set to the CURRENT
-    // question's time, so after 100 questions it showed the time
-    // spent on the last question only (~2 minutes).
-    //
-    // New behavior: read the current accumulated total and add the
-    // new delta. Also mirror into `time_spent_seconds` — that column
-    // was never being set, which caused the funnel analytics to show
-    // null or near-zero averages.
+    // BUGFIX (Phase 9.1): Compute from SUM over responses — naturally
+    // idempotent. A retried save that replays the same payload no longer
+    // double-adds time. `time_spent_seconds` mirrors the same total.
     // ============================================================
-    const newDeltaSeconds = parseInt(metadata?.time_spent_seconds, 10) || 0;
-    const previousTotal = Number(session.total_time_spent) || 0;
-    const previousTracked = Number(session.time_spent_seconds) || 0;
-    const accumulatedTotal = previousTotal + newDeltaSeconds;
+    const { data: timeRows, error: timeRowsError } = await serviceClient
+      .from("responses")
+      .select("time_spent_seconds")
+      .eq("session_id", sessionId);
+
+    if (timeRowsError) {
+      console.error("[SaveResponse] Time sum read error:", timeRowsError);
+    }
+
+    const summedTimeSeconds = (timeRows || []).reduce(
+      (sum, row) => sum + (Number(row.time_spent_seconds) || 0),
+      0
+    );
 
     await serviceClient
       .from("assessment_sessions")
       .update({
         answered_questions: count || 0,
         updated_at: now,
-        total_time_spent: accumulatedTotal,
-        time_spent_seconds: Math.max(previousTracked, accumulatedTotal),
+        total_time_spent: summedTimeSeconds,
+        time_spent_seconds: summedTimeSeconds,
         last_activity: now
       })
       .eq("id", sessionId);
