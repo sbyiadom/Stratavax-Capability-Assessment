@@ -3,8 +3,8 @@
 // candidate_assessment. Calls /api/supervisor/accommodation.
 // Drop into any supervisor candidate/assignment view.
 
-- import { supabase } from '../../supabase/client';
-+ import { supabase } from '../supabase/client';
+import React, { useState, useEffect } from 'react';
+import { supabase } from '../supabase/client';
 
 export default function AccommodationControl({ candidateId, assessmentId, onSaved }) {
   const [loading, setLoading] = useState(true);
@@ -67,7 +67,7 @@ export default function AccommodationControl({ candidateId, assessmentId, onSave
   };
 
   if (loading) {
-    return <div style={{ fontSize: '13px', color: '#64748b' }}>Loading accommodation…</div>;
+    return <div style={{ fontSize: '13px', color: '#64748b' }}>Loading accommodation...</div>;
   }
 
   const locked = status === 'in_progress';
@@ -82,7 +82,7 @@ export default function AccommodationControl({ candidateId, assessmentId, onSave
       </div>
       <div style={{ color: '#64748b', marginBottom: '10px' }}>
         Current: <strong>{savedMinutes > 0 ? `+${savedMinutes} minutes` : 'None'}</strong>
-        {locked && <span style={{ color: '#b45309', marginLeft: '8px' }}>· Locked while attempt is in progress</span>}
+        {locked && <span style={{ color: '#b45309', marginLeft: '8px' }}>Locked while attempt is in progress</span>}
       </div>
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
         <input
@@ -109,7 +109,7 @@ export default function AccommodationControl({ candidateId, assessmentId, onSave
             cursor: saving || locked ? 'not-allowed' : 'pointer', fontSize: '13px',
           }}
         >
-          {saving ? 'Saving…' : 'Save'}
+          {saving ? 'Saving...' : 'Save'}
         </button>
         {savedMinutes > 0 && (
           <button
