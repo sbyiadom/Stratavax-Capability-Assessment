@@ -12,9 +12,6 @@ const Icons = {
   Close: () => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>),
 };
 
-// ============================================================
-// SUPERVISOR SIDEBAR — built into AppLayout so no new file needed
-// ============================================================
 const SUPERVISOR_COLORS = {
   accent: '#2563EB',
   sidebarBg: '#0F2747',
@@ -168,9 +165,6 @@ const stylesSupervisorSidebar = {
   bottomNav: { padding: '12px', borderTop: '1px solid rgba(255,255,255,0.1)' },
 };
 
-// ============================================================
-// ROLE HELPERS
-// ============================================================
 function getStoredRole() {
   if (typeof window === "undefined") return null;
   try {
@@ -282,7 +276,6 @@ export default function AppLayout({ children, background, showNavigation = true 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', background: '#F1F5F9' }}>
 
-      {/* Global print + UI rules */}
       <style jsx global>{`
         @media print {
           .app-sidebar, .app-topbar, .no-print { display: none !important; }
@@ -291,12 +284,10 @@ export default function AppLayout({ children, background, showNavigation = true 
         }
       `}</style>
 
-      {/* Mobile Backdrop */}
       {isMobile && sidebarOpen && (
         <div onClick={closeSidebar} className="no-print" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 998 }} />
       )}
 
-      {/* Sidebar Wrapper */}
       {showSidebar && (
         <div className="app-sidebar no-print" style={{
           position: isMobile ? 'fixed' : 'relative',
@@ -323,7 +314,6 @@ export default function AppLayout({ children, background, showNavigation = true 
         </div>
       )}
 
-      {/* Main Content Area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, overflowX: 'hidden' }}>
         {userRole === "candidate" && (
           <header className="app-topbar no-print" style={styles.navBar}>
