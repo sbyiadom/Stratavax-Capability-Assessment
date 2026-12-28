@@ -3,8 +3,8 @@
 // /api/supervisor/training-assignments. Also lists existing assignments
 // for this candidate (with cancel).
 
-- import { supabase } from '../supabase/client';
-+ import { supabase } from '../supabase/client';
+import React, { useEffect, useState, useCallback } from 'react';
+import { supabase } from '../supabase/client';
 
 const RESOURCE_TYPES = [
   { value: 'link', label: 'Link' },
@@ -126,7 +126,7 @@ export default function TrainingAssignPanel({ candidateId, assessmentId, onChang
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '8px' }}>
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Resource URL</label>
-              <input value={resourceUrl} onChange={e => setResourceUrl(e.target.value)} style={{ width: '100%', padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', boxSizing: 'border-box' }} placeholder="https://…" />
+              <input value={resourceUrl} onChange={e => setResourceUrl(e.target.value)} style={{ width: '100%', padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', boxSizing: 'border-box' }} placeholder="https://..." />
             </div>
             <div>
               <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>Type</label>
@@ -140,13 +140,13 @@ export default function TrainingAssignPanel({ candidateId, assessmentId, onChang
             <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: '6px' }} />
           </div>
           <button type="button" onClick={submit} disabled={saving} style={{ padding: '8px 16px', background: saving ? '#94a3b8' : '#16a34a', color: 'white', border: 'none', borderRadius: '6px', fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer' }}>
-            {saving ? 'Assigning…' : 'Assign training'}
+            {saving ? 'Assigning...' : 'Assign training'}
           </button>
         </div>
       )}
 
       {loading ? (
-        <div style={{ color: '#64748b', fontSize: '12px' }}>Loading assignments…</div>
+        <div style={{ color: '#64748b', fontSize: '12px' }}>Loading assignments...</div>
       ) : items.length === 0 ? (
         <div style={{ color: '#64748b', fontSize: '12px' }}>No training assigned yet.</div>
       ) : (
@@ -160,7 +160,7 @@ export default function TrainingAssignPanel({ candidateId, assessmentId, onChang
                   {it.due_date ? ` · due ${new Date(it.due_date).toLocaleDateString()}` : ''}
                 </div>
                 {it.resource_url && (
-                  <a href={it.resource_url} target="_blank" rel="noreferrer" style={{ fontSize: '12px', color: '#2563EB' }}>Open resource ↗</a>
+                  <a href={it.resource_url} target="_blank" rel="noreferrer" style={{ fontSize: '12px', color: '#2563EB' }}>Open resource</a>
                 )}
               </div>
               {it.status !== 'completed' && it.status !== 'cancelled' && (
