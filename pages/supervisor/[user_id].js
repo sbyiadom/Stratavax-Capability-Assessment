@@ -1,7 +1,6 @@
 // pages/supervisor/[user_id].js - APPROACH 1.5 + RISK LEVEL FIX
-// 2026-12-28 (G4): Mounts <AccommodationControl /> in the score panel so
-//   supervisors/admins can set extra time on this candidate+assessment.
-//   Control is locked while an attempt is in progress.
+// 2026-12-28 (G4): Mounts <AccommodationControl /> in the score panel.
+// 2026-12-29 (D1): Mounts <TrainingAssignPanel /> in the score panel.
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/router";
@@ -9,6 +8,7 @@ import AppLayout from "../../components/AppLayout";
 import { supabase } from "../../supabase/client";
 import ResetAssessmentButton from "../../components/ResetAssessmentButton";
 import AccommodationControl from "../../components/AccommodationControl";
+import TrainingAssignPanel from "../../components/TrainingAssignPanel";
 import StratavaxReport from "../../components/reports/StratavaxReport";
 import {
   getClassificationDetailsFromPercentage,
@@ -487,10 +487,15 @@ export default function SupervisorUserReportPage() {
                 </div>
                 <p style={styles.scorePanelMeta}>Responses: {safeNumber(responseCount, 0)}</p>
 
-                {/* G4: Accommodation control (extra time) — locked while in progress */}
                 {assessmentId && (
                   <div style={{ marginTop: '12px' }}>
                     <AccommodationControl candidateId={userId} assessmentId={assessmentId} />
+                  </div>
+                )}
+
+                {assessmentId && (
+                  <div style={{ marginTop: '12px' }}>
+                    <TrainingAssignPanel candidateId={userId} assessmentId={assessmentId} />
                   </div>
                 )}
 
@@ -586,7 +591,7 @@ export default function SupervisorUserReportPage() {
 }
 
 // ============================================================
-// STYLES (unchanged from previous)
+// STYLES
 // ============================================================
 const styles = {
   page: { minHeight: "100vh", background: "#f3f6fb", padding: "28px 16px 48px", color: "#172033", position: "relative", overflow: "hidden", fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif' },
