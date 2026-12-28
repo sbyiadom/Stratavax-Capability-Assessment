@@ -2,6 +2,12 @@
 // Phase 9: Added "Email Report to Candidate" button.
 // UX polish: replaced native alert()/confirm() with custom modal + toast;
 // added Print Report button next to Email CTA.
+// Phase 10 (2026-12-28): Retest request workflow —
+//   banner on flagged results (riskLevel high / is_valid false),
+//   "Request Retest" button, modal (reason + notes),
+//   list of existing retest requests, approve/cancel actions.
+//   Approve executes reset + email + candidate notification via
+//   /api/supervisor/retest-request PATCH.
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/router';
@@ -17,6 +23,13 @@ import {
 } from '../../../utils/scoring';
 
 const NATIONAL_SERVICE_ASSESSMENT_ID = 'bdb9d46e-9fac-4d00-8478-1f649e7ac600';
+
+const RETEST_REASONS = [
+  { value: 'integrity_flag', label: 'Integrity flag (high-risk proctoring result)' },
+  { value: 'technical_issue', label: 'Technical issue during assessment' },
+  { value: 'supervisor_discretion', label: 'Supervisor discretion' },
+  { value: 'other', label: 'Other' },
+];
 
 function safeNumber(value, fallback = 0) {
   return toNumber(value, fallback);
@@ -68,6 +81,25 @@ function ensureArray(value) {
   return [value];
 }
 
+function formatDateTime(dateString) {
+  if (!dateString) return '—';
+  try {
+    const d = new Date(dateString);
+    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+      + ' ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  } catch { return '—'; }
+}
+
+function statusBadgeStyle(status) {
+  switch (status) {
+    case 'pending': return { background: '#fef3c7', color: '#92400e' };
+    case 'approved': return { background: '#dcfce7', color: '#166534' };
+    case 'completed': return { background: '#e0f2fe', color: '#075985' };
+    case 'cancelled': return { background: '#f1f5f9', color: '#64748b' };
+    default: return { background: '#f1f5f9', color: '#64748b' };
+  }
+}
+
 export default function SupervisorReportView() {
   const router = useRouter();
   const { resultId, returnTo } = router.query;
@@ -81,6 +113,15 @@ export default function SupervisorReportView() {
   // Email State
   const [sharing, setSharing] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+
+  // Retest State
+  const [retestRequests, setRetestRequests] = useState([]);
+  const [loadingRetest, setLoadingRetest] = useState(false);
+  const [showRetestModal, setShowRetestModal] = useState(false);
+  const [retestReason, setRetestReason] = useState('integrity_flag');
+  const [retestNotes, setRetestNotes] = useState('');
+  const [submittingRetest, setSubmittingRetest] = useState(false);
+  const [processingRequestId, setProcessingRequestId] = useState(null);
 
   // Toast state
   const [toast, setToast] = useState(null); // { type: 'success' | 'error' | 'info', message: string }
@@ -104,6 +145,37 @@ export default function SupervisorReportView() {
     }
     fetchReport();
   }, [router.isReady, resultId]);
+
+  useEffect(() => {
+    if (!reportData?.result) return;
+    const candidateId = reportData.result.user_id || reportData.result.candidate_profiles?.id;
+    const assessmentId = reportData.result.assessment_id || reportData.result.assessments?.id;
+    if (candidateId && assessmentId) {
+      fetchRetestRequests(candidateId, assessmentId);
+    }
+  }, [reportData]);
+
+  const fetchRetestRequests = async (candidateId, assessmentId) => {
+    try {
+      setLoadingRetest(true);
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      if (!token) return;
+
+      const res = await fetch(
+        `/api/supervisor/retest-request?candidateId=${candidateId}&assessmentId=${assessmentId}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const data = await res.json();
+      if (data.success) {
+        setRetestRequests(data.requests || []);
+      }
+    } catch (err) {
+      console.error('[Retest] fetch error:', err);
+    } finally {
+      setLoadingRetest(false);
+    }
+  };
 
   const fetchReport = async () => {
     try {
@@ -303,6 +375,87 @@ export default function SupervisorReportView() {
     }
   };
 
+  const handleOpenRetestModal = () => {
+    const highRisk = String(reportData?.result?.riskLevel || '').toLowerCase().includes('high');
+    setRetestReason(highRisk ? 'integrity_flag' : 'technical_issue');
+    setRetestNotes('');
+    setShowRetestModal(true);
+  };
+
+  const submitRetestRequest = async () => {
+    if (!reportData?.result) return;
+    const candidateId = reportData.result.user_id || reportData.result.candidate_profiles?.id;
+    const assessmentId = reportData.result.assessment_id || reportData.result.assessments?.id;
+    const resultIdForRequest = reportData.result.id || reportData.result.result_id || null;
+
+    if (!candidateId || !assessmentId) {
+      showToast('error', 'Could not find candidate or assessment ID.');
+      return;
+    }
+
+    setSubmittingRetest(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+
+      const res = await fetch('/api/supervisor/retest-request', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          candidateId,
+          assessmentId,
+          resultId: resultIdForRequest,
+          reason: retestReason,
+          notes: retestNotes || null,
+        }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || 'Failed to create retest request');
+
+      setShowRetestModal(false);
+      showToast('success', 'Retest request created. Approve it below to reset the assessment.');
+      await fetchRetestRequests(candidateId, assessmentId);
+    } catch (err) {
+      showToast('error', err.message || 'Failed to create retest request');
+    } finally {
+      setSubmittingRetest(false);
+    }
+  };
+
+  const handleRetestAction = async (requestId, action) => {
+    setProcessingRequestId(requestId);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+
+      const res = await fetch('/api/supervisor/retest-request', {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: requestId, action }),
+      });
+      const data = await res.json();
+      if (!data.success) throw new Error(data.error || `Failed to ${action} request`);
+
+      if (action === 'approve') {
+        const parts = ['Assessment reset.'];
+        if (data.emailSent) parts.push('Reset email sent.');
+        if (data.notificationWritten) parts.push('Candidate notification added.');
+        showToast('success', parts.join(' '));
+        // The report/result row is now deleted server-side; offer to go back.
+        setTimeout(() => router.push('/supervisor/reports'), 2500);
+      } else {
+        showToast('success', `Request ${action === 'cancel' ? 'cancelled' : 'completed'}.`);
+        const candidateId = reportData?.result?.user_id || reportData?.result?.candidate_profiles?.id;
+        const assessmentId = reportData?.result?.assessment_id || reportData?.result?.assessments?.id;
+        if (candidateId && assessmentId) await fetchRetestRequests(candidateId, assessmentId);
+      }
+    } catch (err) {
+      showToast('error', err.message || 'Action failed');
+    } finally {
+      setProcessingRequestId(null);
+    }
+  };
+
   const handleBack = () => {
     if (returnTo) {
       router.push(returnTo);
@@ -314,6 +467,14 @@ export default function SupervisorReportView() {
   const handleRetry = () => {
     fetchReport();
   };
+
+  const isFlaggedResult = () => {
+    const rl = String(reportData?.result?.riskLevel || '').toLowerCase();
+    const isInvalid = reportData?.result?.is_valid === false;
+    return rl.includes('high') || isInvalid;
+  };
+
+  const hasPendingRequest = retestRequests.some(r => r.status === 'pending');
 
   if (loading) {
     return (
@@ -342,6 +503,89 @@ export default function SupervisorReportView() {
     );
   }
 
+  const renderRetestBanner = () => {
+    if (!isFlaggedResult()) return null;
+    return (
+      <div style={styles.flaggedBanner} className="no-print">
+        <span style={{ fontSize: '18px' }}>⚠️</span>
+        <div style={{ flex: 1 }}>
+          <strong>This result is flagged (high risk / invalid).</strong>{' '}
+          Consider requesting a retest. Approving a retest will reset the candidate's attempt and email them a new link.
+        </div>
+      </div>
+    );
+  };
+
+  const renderRetestList = () => {
+    if (loadingRetest) return <div style={styles.retestLoading}>Loading retest requests…</div>;
+    if (!retestRequests || retestRequests.length === 0) return null;
+    return (
+      <div style={styles.retestList} className="no-print">
+        <div style={styles.retestListTitle}>Retest requests</div>
+        {retestRequests.map(req => (
+          <div key={req.id} style={styles.retestRow}>
+            <div style={{ flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span style={{ ...styles.statusBadge, ...statusBadgeStyle(req.status) }}>
+                  {String(req.status).toUpperCase()}
+                </span>
+                <span style={styles.retestReason}>
+                  {RETEST_REASONS.find(r => r.value === req.reason)?.label || req.reason}
+                </span>
+                <span style={styles.retestMeta}>· {formatDateTime(req.created_at)}</span>
+                {req.requested_by_email && <span style={styles.retestMeta}>· by {req.requested_by_email}</span>}
+              </div>
+              {req.notes && <div style={styles.retestNotes}>“{req.notes}”</div>}
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+              {req.status === 'pending' && (
+                <>
+                  <button
+                    onClick={() => handleRetestAction(req.id, 'approve')}
+                    disabled={processingRequestId === req.id}
+                    style={styles.approveButton}
+                  >
+                    {processingRequestId === req.id ? 'Approving…' : 'Approve & Reset'}
+                  </button>
+                  <button
+                    onClick={() => handleRetestAction(req.id, 'cancel')}
+                    disabled={processingRequestId === req.id}
+                    style={styles.cancelButton}
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const renderActionBar = () => (
+    <div style={{ marginLeft: 'auto', display: 'flex', gap: '10px', alignItems: 'center' }} className="no-print">
+      <button onClick={() => window.print()} style={styles.secondaryButton}>
+        🖨️ Print Report
+      </button>
+      <button
+        onClick={handleEmailReportClick}
+        disabled={sharing}
+        style={sharing ? styles.disabledButton : styles.emailButton}
+      >
+        {sharing ? 'Sending...' : '✉️ Email Report to Candidate'}
+      </button>
+      <button
+        onClick={handleOpenRetestModal}
+        disabled={hasPendingRequest}
+        style={hasPendingRequest ? styles.disabledButton : styles.retestButton}
+        title={hasPendingRequest ? 'A pending retest request already exists' : 'Request a retest'}
+      >
+        🔄 Request Retest
+      </button>
+    </div>
+  );
+
   if (isNationalService && reportData?.report) {
     return (
       <AppLayout>
@@ -349,20 +593,10 @@ export default function SupervisorReportView() {
           <button onClick={handleBack} style={styles.breadcrumbButton}>← Back to Reports</button>
           <span style={styles.breadcrumbSeparator}>|</span>
           <span style={styles.breadcrumbText}>National Service Report</span>
-
-          <div style={{ marginLeft: 'auto', display: 'flex', gap: '10px', alignItems: 'center' }} className="no-print">
-            <button onClick={() => window.print()} style={styles.secondaryButton}>
-              🖨️ Print Report
-            </button>
-            <button
-              onClick={handleEmailReportClick}
-              disabled={sharing}
-              style={sharing ? styles.disabledButton : styles.emailButton}
-            >
-              {sharing ? 'Sending...' : '✉️ Email Report to Candidate'}
-            </button>
-          </div>
+          {renderActionBar()}
         </div>
+        {renderRetestBanner()}
+        {renderRetestList()}
         <NationalServiceReport
           report={{ ...reportData.report, proctoring: reportData.report.proctoring, behavioralMatrix: behavioralMatrix }}
           onBack={handleBack}
@@ -381,20 +615,10 @@ export default function SupervisorReportView() {
           <button onClick={handleBack} style={styles.breadcrumbButton}>← Back to Reports</button>
           <span style={styles.breadcrumbSeparator}>|</span>
           <span style={styles.breadcrumbText}>Assessment Report</span>
-
-          <div style={{ marginLeft: 'auto', display: 'flex', gap: '10px', alignItems: 'center' }} className="no-print">
-            <button onClick={() => window.print()} style={styles.secondaryButton}>
-              🖨️ Print Report
-            </button>
-            <button
-              onClick={handleEmailReportClick}
-              disabled={sharing}
-              style={sharing ? styles.disabledButton : styles.emailButton}
-            >
-              {sharing ? 'Sending...' : '✉️ Email Report to Candidate'}
-            </button>
-          </div>
+          {renderActionBar()}
         </div>
+        {renderRetestBanner()}
+        {renderRetestList()}
         <StratavaxReport
           result={reportData.result}
           candidate={reportData.result.candidate_profiles || null}
@@ -419,7 +643,6 @@ export default function SupervisorReportView() {
     </AppLayout>
   );
 
-  // ---- local renderer for modal + toast ----
   function renderModals() {
     return (
       <>
@@ -433,6 +656,51 @@ export default function SupervisorReportView() {
               <div style={styles.modalActions}>
                 <button onClick={() => setShowConfirm(false)} style={styles.modalCancel}>Cancel</button>
                 <button onClick={confirmEmailReport} style={styles.modalConfirm}>Send Report</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showRetestModal && (
+          <div style={styles.modalOverlay} onClick={() => !submittingRetest && setShowRetestModal(false)} className="no-print">
+            <div style={styles.modalCard} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+              <h3 style={styles.modalTitle}>Request Retest</h3>
+              <p style={styles.modalBody}>
+                This records a retest request and captures an evidence snapshot of the current result
+                (risk level, violations, score). Nothing is deleted yet — you or an admin will
+                <strong> Approve &amp; Reset</strong> to execute.
+              </p>
+              <div style={{ marginBottom: '14px' }}>
+                <label style={styles.fieldLabel}>Reason</label>
+                <select
+                  value={retestReason}
+                  onChange={(e) => setRetestReason(e.target.value)}
+                  style={styles.select}
+                  disabled={submittingRetest}
+                >
+                  {RETEST_REASONS.map(r => (
+                    <option key={r.value} value={r.value}>{r.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ marginBottom: '18px' }}>
+                <label style={styles.fieldLabel}>Notes (optional)</label>
+                <textarea
+                  value={retestNotes}
+                  onChange={(e) => setRetestNotes(e.target.value)}
+                  rows={3}
+                  style={styles.textarea}
+                  placeholder="Context for the retest decision…"
+                  disabled={submittingRetest}
+                />
+              </div>
+              <div style={styles.modalActions}>
+                <button onClick={() => setShowRetestModal(false)} style={styles.modalCancel} disabled={submittingRetest}>
+                  Cancel
+                </button>
+                <button onClick={submitRetestRequest} style={styles.modalConfirm} disabled={submittingRetest}>
+                  {submittingRetest ? 'Creating…' : 'Create Retest Request'}
+                </button>
               </div>
             </div>
           </div>
@@ -512,6 +780,17 @@ const styles = {
     fontWeight: '600',
     boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)'
   },
+  retestButton: {
+    padding: '8px 20px',
+    background: '#f59e0b',
+    color: 'white',
+    border: 'none',
+    borderRadius: '8px',
+    cursor: 'pointer',
+    fontSize: '13px',
+    fontWeight: '600',
+    boxShadow: '0 2px 8px rgba(245, 158, 11, 0.25)'
+  },
   disabledButton: {
     padding: '8px 20px',
     background: '#94a3b8',
@@ -523,11 +802,82 @@ const styles = {
     fontWeight: '600',
   },
 
+  flaggedBanner: {
+    maxWidth: '1200px',
+    margin: '16px auto 0 auto',
+    padding: '14px 20px',
+    background: '#fef3c7',
+    border: '1px solid #fcd34d',
+    borderRadius: '10px',
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '12px',
+    fontSize: '14px',
+    color: '#92400e',
+    lineHeight: 1.5,
+  },
+
+  retestList: {
+    maxWidth: '1200px',
+    margin: '12px auto 0 auto',
+    padding: '14px 20px',
+    background: 'white',
+    border: '1px solid #e2e8f0',
+    borderRadius: '10px',
+  },
+  retestListTitle: {
+    fontSize: '12px',
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+    color: '#64748b',
+    marginBottom: '10px',
+  },
+  retestRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    padding: '10px 0',
+    borderBottom: '1px solid #f1f5f9',
+    flexWrap: 'wrap',
+  },
+  statusBadge: {
+    display: 'inline-block',
+    padding: '2px 10px',
+    borderRadius: '10px',
+    fontSize: '10px',
+    fontWeight: 700,
+    letterSpacing: '0.04em',
+  },
+  retestReason: { fontSize: '13px', fontWeight: 600, color: '#1e293b' },
+  retestMeta: { fontSize: '12px', color: '#94a3b8' },
+  retestNotes: { fontSize: '13px', color: '#475569', marginTop: '6px', fontStyle: 'italic' },
+  retestLoading: { maxWidth: '1200px', margin: '12px auto', fontSize: '13px', color: '#64748b' },
+  approveButton: {
+    padding: '7px 14px',
+    background: '#16a34a',
+    color: 'white',
+    border: 'none',
+    borderRadius: '6px',
+    cursor: 'pointer',
+    fontSize: '12px',
+    fontWeight: 600,
+  },
+  cancelButton: {
+    padding: '7px 14px',
+    background: 'white',
+    color: '#475569',
+    border: '1px solid #cbd5e1',
+    borderRadius: '6px',
+    cursor: 'pointer',
+    fontSize: '12px',
+    fontWeight: 600,
+  },
+
   fallbackContainer: { maxWidth: '1200px', margin: '0 auto', padding: '20px' },
   backButton: { padding: '8px 16px', background: 'transparent', border: '1px solid #e2e8f0', borderRadius: '8px', cursor: 'pointer', fontSize: '14px', color: '#475569', marginBottom: '20px' },
   fallbackContent: { background: 'white', padding: '24px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' },
 
-  // Modal + Toast
   modalOverlay: {
     position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.45)',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -535,11 +885,21 @@ const styles = {
   },
   modalCard: {
     background: 'white', borderRadius: '12px', padding: '24px',
-    maxWidth: '420px', width: '100%',
+    maxWidth: '460px', width: '100%',
     boxShadow: '0 10px 30px rgba(0, 0, 0, 0.2)',
   },
   modalTitle: { margin: '0 0 8px', fontSize: '17px', fontWeight: 700, color: '#0b2a4e' },
-  modalBody: { margin: '0 0 18px', fontSize: '14px', color: '#475569', lineHeight: 1.6 },
+  modalBody: { margin: '0 0 16px', fontSize: '13px', color: '#475569', lineHeight: 1.6 },
+  fieldLabel: { display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: '6px' },
+  select: {
+    width: '100%', padding: '9px 12px', fontSize: '13px',
+    border: '1px solid #cbd5e1', borderRadius: '8px', background: 'white', color: '#1e293b',
+  },
+  textarea: {
+    width: '100%', padding: '9px 12px', fontSize: '13px',
+    border: '1px solid #cbd5e1', borderRadius: '8px', resize: 'vertical',
+    fontFamily: 'inherit', color: '#1e293b', boxSizing: 'border-box',
+  },
   modalActions: { display: 'flex', justifyContent: 'flex-end', gap: '10px' },
   modalCancel: {
     padding: '8px 16px', background: 'white', color: '#475569',
