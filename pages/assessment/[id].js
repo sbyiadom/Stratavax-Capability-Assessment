@@ -6,11 +6,12 @@
 // Phase 8.1 (2026-10-04): proctoring fix.
 // Phase 8.2 (2026-10-07): inactivity auto-submit.
 // Phase 8.3 (2026-11-13): Enterprise Autosave (retry queue) + Session Recovery.
-// v19 (self-assessment): early-return to dedicated self-assessment runner
-//      when session.mode === 'self' or ?mode=self is present.
-// v20 (2026-12-28): Retry queue persisted to localStorage so pending
-//      answers survive a reload/crash on flaky networks. Rehydrated on
-//      init and drained by the retry loop. Cleared when empty or on submit.
+// v19 (self-assessment): early-return to dedicated self-assessment runner.
+// v20 (2026-12-28): Retry queue persisted to localStorage.
+// v21 (2026-12-28, G4): accommodation badge near timer when
+//   session.duration_minutes exceeds the baseline. No logic change —
+//   session.js already adds time_extension_minutes into duration_minutes
+//   and expires_at, so deriveDurationSeconds picks it up automatically.
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
@@ -199,6 +200,9 @@ function AssessmentContent() {
   const [isTimeExpired, setIsTimeExpired] = useState(false);
   const [showMobileNavigator, setShowMobileNavigator] = useState(false);
 
+  // v21: accommodation info for badge
+  const [accommodationMinutes, setAccommodationMinutes] = useState(0);
+
   const sessionIdRef = useRef(null);
   const submittingRef = useRef(false);
   const autoSubmitRef = useRef(false);
@@ -270,7 +274,6 @@ function AssessmentContent() {
     return {};
   }
 
-  // Persist whenever the queue changes.
   useEffect(() => {
     if (sessionIdRef.current) persistRetryQueueToStorage(retryQueue);
   }, [retryQueue]);
@@ -467,9 +470,6 @@ function AssessmentContent() {
     }
   }
 
-  // ============================================================
-  // AUTOSAVE WITH RETRY QUEUE
-  // ============================================================
   async function persistAnswer(questionId, answerValue, leastValue, isChange) {
     const currentChangeCount = safeNumber(answerChangeCount[questionId], 0);
     const nextChangeCount = isChange ? currentChangeCount + 1 : currentChangeCount;
@@ -533,9 +533,6 @@ function AssessmentContent() {
     setQuestionStartTime(Date.now());
   }
 
-  // ============================================================
-  // BACKGROUND RETRY LOOP
-  // ============================================================
   useEffect(() => {
     const queueIds = Object.keys(retryQueue);
     if (queueIds.length === 0 || isRetrying) return;
@@ -707,9 +704,6 @@ function AssessmentContent() {
     return () => document.removeEventListener("contextmenu", handleContextMenu);
   }, [loading, alreadySubmitted, accessDenied, session, isTimeExpired]);
 
-  // ============================================================
-  // INACTIVITY AUTO-SUBMIT (Phase 8.2)
-  // ============================================================
   useEffect(() => {
     if (loading || alreadySubmitted || accessDenied || !session || isTimeExpired || isAutoSubmitting) return;
 
@@ -780,6 +774,7 @@ function AssessmentContent() {
         setCopyAttempts(0); setPasteAttempts(0); setRightClickAttempts(0);
         setExternalUrlVisits([]); setDomainVisits({}); setTabSwitchDetails([]);
         setIsTimeExpired(false);
+        setAccommodationMinutes(0);
         sessionIdRef.current = null; submittingRef.current = false; autoSubmitRef.current = false;
         deltaRef.current = { tab_switches: 0, violations: 0, copy_attempts: 0, paste_attempts: 0, right_click_attempts: 0 };
 
@@ -813,11 +808,7 @@ function AssessmentContent() {
         const sessionData = await createOrGetSession(assessmentId, assessmentTypeId);
         if (sessionData) { setSession(sessionData); sessionIdRef.current = sessionData.id; }
 
-        // ============================================================
-        // SELF-ASSESSMENT BRANCH (v19) — early-return to the dedicated
-        // self-assessment runner page. The supervised flow below is
-        // untouched, so existing candidates are unaffected.
-        // ============================================================
+        // SELF-ASSESSMENT BRANCH (v19)
         if (sessionData?.mode === 'self' || router.query.mode === 'self') {
           router.replace(`/candidate/self-assessment/run/${sessionData.id}`);
           return;
@@ -826,6 +817,11 @@ function AssessmentContent() {
         const durationSeconds = deriveDurationSeconds(sessionData);
         if (durationSeconds <= 0) throw new Error('Unable to determine session duration');
         setTimeLimitSeconds(durationSeconds);
+
+        // v21: accommodation badge — if session carries a positive time_extension_minutes
+        // (surfaced by session.js when it computes duration_minutes), show it.
+        const ext = safeNumber(sessionData?.time_extension_minutes, 0);
+        if (ext > 0) setAccommodationMinutes(ext);
 
         const questionData = await fetchQuestions(assessmentTypeId, resolvedTypeCode, sessionData?.id);
         setQuestions(questionData || []);
@@ -837,7 +833,6 @@ function AssessmentContent() {
             const elapsed = parseInt(savedTimer, 10);
             if (elapsed > 0 && elapsed < durationSeconds) { setElapsedSeconds(elapsed); }
           } else if (sessionData.time_spent_seconds > 0) {
-            // Fallback to DB if localStorage is wiped
             setElapsedSeconds(sessionData.time_spent_seconds);
           }
 
@@ -847,14 +842,11 @@ function AssessmentContent() {
             const idx = parseInt(savedIndex, 10);
             if (Number.isFinite(idx) && idx > 0 && idx < questionData.length) { setCurrentIndex(idx); }
           } else if (sessionData.current_question_index > 0 && questionData && questionData.length > 0) {
-            // Fallback to DB if localStorage is wiped
             const idx = sessionData.current_question_index;
             if (Number.isFinite(idx) && idx > 0 && idx < questionData.length) { setCurrentIndex(idx); }
           }
 
-          // v20: Restore pending retry queue BEFORE loading responses so that
-          // any answers that failed to save before the reload are re-queued
-          // and drained by the background retry loop.
+          // v20: Restore pending retry queue
           const restoredQueue = restoreRetryQueueFromStorage(sessionData.id);
           if (restoredQueue && Object.keys(restoredQueue).length > 0) {
             setRetryQueue(restoredQueue);
@@ -965,7 +957,6 @@ function AssessmentContent() {
     setShowMobileNavigator(false);
     if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
 
-    // 👇 SAVE TO DB: Ensures cross-device resume works
     try {
       await apiCall('/api/assessment/session', {
         method: 'PATCH',
@@ -980,7 +971,6 @@ function AssessmentContent() {
   }
 
   async function handleSubmit() {
-    // If answers are pending retry, warn the user to wait.
     if (Object.keys(retryQueue).length > 0) {
       alert("Please wait. We are currently reconnecting to save your last answers. Check your internet connection.");
       return;
@@ -1057,7 +1047,6 @@ function AssessmentContent() {
         </div>
       )}
 
-      {/* Reconnecting Banner for Failed Saves */}
       {Object.keys(retryQueue).length > 0 && (
         <div style={{ position: "fixed", top: "70px", left: "50%", transform: "translateX(-50%)", background: "#f59e0b", color: "white", padding: "10px 20px", borderRadius: "8px", fontWeight: "bold", zIndex: 10001, fontSize: "14px", boxShadow: "0 4px 12px rgba(0,0,0,0.2)", display: "flex", alignItems: "center", gap: "10px" }}>
           <span>⚠️</span>
@@ -1213,6 +1202,11 @@ function AssessmentContent() {
                 <div style={{ ...styles.timerValue, color: isTimeCritical ? dangerColor : accentColor }}>
                   {isTimeExpired ? "EXPIRED" : timeRemainingFormatted}
                 </div>
+                {accommodationMinutes > 0 && (
+                  <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.75)', marginTop: '2px' }}>
+                    +{accommodationMinutes}m accommodation
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1466,124 +1460,35 @@ function AssessmentContent() {
       </div>
 
       <style jsx>{`
-        .answer-option {
-          transition: all 0.2s ease;
-          border-radius: 8px;
-        }
-        .answer-option:hover:not(:disabled) {
-          transform: translateY(-1px);
-          box-shadow: 0 4px 12px rgba(11, 42, 78, 0.15);
-        }
-        .navigator-item {
-          transition: all 0.15s ease;
-          border-radius: 5px;
-          font-size: 11px;
-        }
-        .navigator-item:hover:not(:disabled) {
-          transform: scale(1.08);
-          box-shadow: 0 4px 12px rgba(0,0,0,0.12);
-          z-index: 2;
-        }
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-
+        .answer-option { transition: all 0.2s ease; border-radius: 8px; }
+        .answer-option:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(11, 42, 78, 0.15); }
+        .navigator-item { transition: all 0.15s ease; border-radius: 5px; font-size: 11px; }
+        .navigator-item:hover:not(:disabled) { transform: scale(1.08); box-shadow: 0 4px 12px rgba(0,0,0,0.12); z-index: 2; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
         @media (max-width: 1023px) {
-          .assessment-main {
-            grid-template-columns: minmax(0, 1fr) 180px !important;
-            height: auto !important;
-            max-height: none !important;
-            overflow: visible !important;
-            padding: 12px 16px !important;
-          }
-          .assessment-left-sidebar {
-            display: none !important;
-          }
-          .assessment-question-card {
-            min-height: 60vh !important;
-          }
+          .assessment-main { grid-template-columns: minmax(0, 1fr) 180px !important; height: auto !important; max-height: none !important; overflow: visible !important; padding: 12px 16px !important; }
+          .assessment-left-sidebar { display: none !important; }
+          .assessment-question-card { min-height: 60vh !important; }
         }
-
         @media (max-width: 767px) {
-          .assessment-main {
-            grid-template-columns: 1fr !important;
-            height: auto !important;
-            max-height: none !important;
-            overflow: visible !important;
-            padding: 8px 10px 80px 10px !important;
-            gap: 10px !important;
-          }
-          .assessment-left-sidebar,
-          .assessment-right-sidebar {
-            display: none !important;
-          }
-          .assessment-question-card {
-            min-height: auto !important;
-            padding: 16px 16px 18px 16px !important;
-          }
-          .forced-choice-header {
-            display: none !important;
-          }
-          .forced-choice-row {
-            display: block !important;
-            padding: 12px 12px !important;
-          }
-          .forced-choice-text {
-            margin-bottom: 10px;
-          }
-          .forced-choice-buttons {
-            display: grid !important;
-            grid-template-columns: 1fr 1fr !important;
-            gap: 8px !important;
-          }
-          .choice-button {
-            width: 100% !important;
-            height: 40px !important;
-            border-radius: 8px !important;
-            font-size: 13px !important;
-          }
-          .answer-option {
-            padding: 12px 14px !important;
-            min-height: 48px !important;
-          }
-          .answer-option span {
-            font-size: 16px !important;
-          }
-
-          .assessment-nav-buttons {
-            position: fixed !important;
-            bottom: 0 !important;
-            left: 0 !important;
-            right: 0 !important;
-            background: white !important;
-            padding: 10px 12px !important;
-            border-top: 2px solid #e2e8f0 !important;
-            box-shadow: 0 -4px 12px rgba(0,0,0,0.08) !important;
-            z-index: 900 !important;
-            gap: 8px !important;
-          }
-          .assessment-nav-buttons button {
-            padding: 12px 16px !important;
-            font-size: 15px !important;
-            min-height: 46px !important;
-          }
-          .question-grid {
-            grid-template-columns: repeat(5, 1fr) !important;
-            gap: 4px !important;
-          }
+          .assessment-main { grid-template-columns: 1fr !important; height: auto !important; max-height: none !important; overflow: visible !important; padding: 8px 10px 80px 10px !important; gap: 10px !important; }
+          .assessment-left-sidebar, .assessment-right-sidebar { display: none !important; }
+          .assessment-question-card { min-height: auto !important; padding: 16px 16px 18px 16px !important; }
+          .forced-choice-header { display: none !important; }
+          .forced-choice-row { display: block !important; padding: 12px 12px !important; }
+          .forced-choice-text { margin-bottom: 10px; }
+          .forced-choice-buttons { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 8px !important; }
+          .choice-button { width: 100% !important; height: 40px !important; border-radius: 8px !important; font-size: 13px !important; }
+          .answer-option { padding: 12px 14px !important; min-height: 48px !important; }
+          .answer-option span { font-size: 16px !important; }
+          .assessment-nav-buttons { position: fixed !important; bottom: 0 !important; left: 0 !important; right: 0 !important; background: white !important; padding: 10px 12px !important; border-top: 2px solid #e2e8f0 !important; box-shadow: 0 -4px 12px rgba(0,0,0,0.08) !important; z-index: 900 !important; gap: 8px !important; }
+          .assessment-nav-buttons button { padding: 12px 16px !important; font-size: 15px !important; min-height: 46px !important; }
+          .question-grid { grid-template-columns: repeat(5, 1fr) !important; gap: 4px !important; }
         }
-
         @media (max-width: 400px) {
-          .assessment-main {
-            padding: 6px 8px 80px 8px !important;
-          }
-          .assessment-question-card {
-            padding: 12px 12px !important;
-          }
-          .answer-option span {
-            font-size: 15px !important;
-          }
+          .assessment-main { padding: 6px 8px 80px 8px !important; }
+          .assessment-question-card { padding: 12px 12px !important; }
+          .answer-option span { font-size: 15px !important; }
         }
       `}</style>
     </>
@@ -1626,20 +1531,7 @@ const styles = {
   timerLabel: { fontSize: "9px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.5px", color: "rgba(255,255,255,0.6)" },
   timerValue: { fontSize: "18px", fontWeight: 700, fontFamily: "monospace", color: "#f9b83a" },
   mobileNavToggle: { display: "none", background: "rgba(255,255,255,0.12)", color: "white", border: "1px solid rgba(255,255,255,0.2)", borderRadius: "8px", padding: "6px 12px", fontSize: "13px", fontWeight: 600, cursor: "pointer" },
-  mainContent: {
-    width: "100%",
-    maxWidth: "100%",
-    margin: "0 auto",
-    padding: "16px 20px 20px 20px",
-    display: "grid",
-    gridTemplateColumns: "minmax(150px, 170px) minmax(0, 1fr) minmax(210px, 230px)",
-    columnGap: "16px",
-    rowGap: "0",
-    boxSizing: "border-box",
-    height: "calc(100vh - 96px)",
-    maxHeight: "calc(100vh - 96px)",
-    overflow: "hidden",
-  },
+  mainContent: { width: "100%", maxWidth: "100%", margin: "0 auto", padding: "16px 20px 20px 20px", display: "grid", gridTemplateColumns: "minmax(150px, 170px) minmax(0, 1fr) minmax(210px, 230px)", columnGap: "16px", rowGap: "0", boxSizing: "border-box", height: "calc(100vh - 96px)", maxHeight: "calc(100vh - 96px)", overflow: "hidden" },
   leftSidebar: { display: "flex", flexDirection: "column", gap: "12px", height: "100%", overflowY: "auto", overflowX: "hidden", minWidth: 0, maxWidth: "100%" },
   statusCard: { background: "white", borderRadius: "12px", padding: "14px 16px", border: "1px solid #e2e8f0", flexShrink: 0 },
   statusNumber: { fontSize: "16px", fontWeight: 600, color: "#0f172a" },
@@ -1654,23 +1546,7 @@ const styles = {
   metaCard: { background: "white", borderRadius: "12px", padding: "12px 16px", border: "1px solid #e2e8f0", flexShrink: 0, overflow: "hidden" },
   metaItem: { fontSize: "13px", color: "#64748b", padding: "2px 0" },
   middleColumn: { display: "flex", flexDirection: "column", gap: "12px", height: "100%", minWidth: 0, maxWidth: "100%", overflow: "hidden" },
-  questionCard: {
-    background: "white",
-    borderRadius: "12px",
-    padding: "20px 24px",
-    border: "1px solid #e2e8f0",
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "flex-start",
-    boxShadow: "0 2px 8px rgba(0,0,0,0.05)",
-    flex: 1,
-    minHeight: 0,
-    minWidth: 0,
-    maxWidth: "100%",
-    overflow: "hidden",
-    overflowWrap: "break-word",
-    wordBreak: "break-word",
-  },
+  questionCard: { background: "white", borderRadius: "12px", padding: "20px 24px", border: "1px solid #e2e8f0", display: "flex", flexDirection: "column", justifyContent: "flex-start", boxShadow: "0 2px 8px rgba(0,0,0,0.05)", flex: 1, minHeight: 0, minWidth: 0, maxWidth: "100%", overflow: "hidden", overflowWrap: "break-word", wordBreak: "break-word" },
   questionTextScroll: { flexShrink: 0, marginBottom: "14px", maxWidth: "100%" },
   questionText: { fontSize: "19px", lineHeight: "1.6", color: "#0f172a", fontWeight: 500, padding: 0, margin: 0, overflowWrap: "break-word", wordBreak: "break-word" },
   answersScroll: { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflowY: "auto", overflowX: "hidden", paddingRight: "4px" },
