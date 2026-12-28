@@ -3,8 +3,8 @@
 // candidate_assessment. Calls /api/supervisor/accommodation.
 // Drop into any supervisor candidate/assignment view.
 
-import React, { useState, useEffect } from 'react';
-import { supabase } from '../../supabase/client';
+- import { supabase } from '../../supabase/client';
++ import { supabase } from '../supabase/client';
 
 export default function AccommodationControl({ candidateId, assessmentId, onSaved }) {
   const [loading, setLoading] = useState(true);
