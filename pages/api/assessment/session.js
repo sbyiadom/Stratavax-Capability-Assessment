@@ -1,15 +1,13 @@
 // pages/api/assessment/session.js - FULLY CORRECTED + DB duration override + Progress Sync
-// (unchanged header)
-// 2026-10-01: STEP 3 now selects assessments.duration_minutes. STEP 5 and
-//             STEP 7 prefer that value when present; fall back to the
-//             count-based rule otherwise.
+// 2026-10-01: STEP 3 selects assessments.duration_minutes. STEP 5 and STEP 7 prefer it.
 // 2026-11-13: Added currentQuestionIndex to PATCH for session recovery.
+// 2026-12-28 (G4 accommodation): resolveDurationMinutes now adds
+//   candidate_assessments.time_extension_minutes to the base duration.
+//   The extension is read from the candidate_assessment row (STEP 2) and
+//   applied at both session creation (expires_at) and reuse (duration_minutes).
 
 import { createClient } from '@supabase/supabase-js';
 
-// ============================================================
-// Phase Two: duration policy — DB override, else count-based.
-// ============================================================
 function computeDurationMinutes(questionCount) {
   const count = Number(questionCount) || 0;
   if (count >= 100) return 120;
@@ -17,10 +15,17 @@ function computeDurationMinutes(questionCount) {
   return 60;
 }
 
-function resolveDurationMinutes(assessment, questionCount) {
+// v: G4 accommodation — add per-candidate extension.
+function resolveDurationMinutes(assessment, questionCount, candidateAssessment) {
   const explicit = Number(assessment?.duration_minutes);
-  if (Number.isFinite(explicit) && explicit > 0) return explicit;
-  return computeDurationMinutes(questionCount);
+  const base = (Number.isFinite(explicit) && explicit > 0)
+    ? explicit
+    : computeDurationMinutes(questionCount);
+
+  const extensionRaw = Number(candidateAssessment?.time_extension_minutes);
+  const extension = (Number.isFinite(extensionRaw) && extensionRaw > 0) ? Math.floor(extensionRaw) : 0;
+
+  return base + extension;
 }
 
 function shuffleArray(array) {
@@ -56,7 +61,7 @@ export default async function handler(req, res) {
   }
 
   // ============================================================
-  // PATCH — (UPDATED) caller-owned session updates.
+  // PATCH — caller-owned session updates (unchanged).
   // ============================================================
   if (req.method === 'PATCH') {
     try {
@@ -99,12 +104,11 @@ export default async function handler(req, res) {
       }
 
       const patch = { updated_at: new Date().toISOString() };
-      
+
       if (typeof violationCount === 'number' && Number.isFinite(violationCount) && violationCount >= 0) {
         patch.violation_count = Math.floor(violationCount);
       }
 
-      // 👇 NEW: Save progress for cross-device resume
       if (typeof currentQuestionIndex === 'number' && Number.isFinite(currentQuestionIndex) && currentQuestionIndex >= 0) {
         patch.current_question_index = Math.floor(currentQuestionIndex);
       }
@@ -156,7 +160,7 @@ export default async function handler(req, res) {
     }
     const userId = userData.user.id;
 
-    // STEP 2: Get candidate assignment
+    // STEP 2: Get candidate assignment (now with accommodation field)
     const { data: candidateAssessment, error: assignmentError } = await serviceClient
       .from('candidate_assessments')
       .select('*')
@@ -182,7 +186,7 @@ export default async function handler(req, res) {
       return res.status(409).json({ success: false, error: 'Assessment already completed' });
     }
 
-    // STEP 3: Get assessment — NOW SELECTS duration_minutes
+    // STEP 3: Get assessment
     console.log(`[Session] Looking up assessment: ${assessmentId}`);
     const { data: assessment, error: assessmentError } = await serviceClient
       .from('assessments')
@@ -204,7 +208,7 @@ export default async function handler(req, res) {
     console.log(`[Session] Assessment found: ${assessment.id} - ${assessment.title}`);
     console.log(`[Session] Assessment duration_minutes: ${assessment.duration_minutes}`);
 
-    // STEP 3.5: Enforce scheduling window (unchanged)
+    // STEP 3.5: Enforce scheduling window
     const window = resolveWindow(candidateAssessment, assessment);
     const now = new Date();
 
@@ -237,7 +241,7 @@ export default async function handler(req, res) {
       });
     }
 
-    // STEP 4: Resolve assessment type (unchanged)
+    // STEP 4: Resolve assessment type
     const resolvedAssessmentTypeId =
       assessment.assessment_type_id ||
       candidateAssessment.assessment_type_id ||
@@ -250,7 +254,7 @@ export default async function handler(req, res) {
     }
     console.log(`[Session] Resolved assessment type ID: ${resolvedAssessmentTypeId}`);
 
-    // STEP 5: Existing in-progress session — NOW uses resolveDurationMinutes
+    // STEP 5: Existing in-progress session — duration includes accommodation
     const { data: existingSession, error: existingError } = await serviceClient
       .from('assessment_sessions')
       .select('*')
@@ -264,7 +268,7 @@ export default async function handler(req, res) {
     }
     if (existingSession) {
       console.log('[Session] Reusing existing session:', existingSession.id);
-      const reusedDurationMinutes = resolveDurationMinutes(assessment, existingSession.total_questions);
+      const reusedDurationMinutes = resolveDurationMinutes(assessment, existingSession.total_questions, candidateAssessment);
       return res.status(200).json({
         success: true,
         session: { ...existingSession, duration_minutes: reusedDurationMinutes },
@@ -272,7 +276,7 @@ export default async function handler(req, res) {
       });
     }
 
-    // STEP 6: Fetch FULL question pool (unchanged)
+    // STEP 6: Fetch FULL question pool
     const { data: allQuestions, error: qErr } = await serviceClient
       .from('unique_questions')
       .select('id, section, unique_answers(id, display_order)')
@@ -294,16 +298,16 @@ export default async function handler(req, res) {
       });
     }
 
-    // STEP 7: Shuffle, compute duration — NOW uses resolveDurationMinutes
+    // STEP 7: Shuffle, compute duration with accommodation
     const chosen = shuffleArray(pool);
     const frozenCount = chosen.length;
-    const durationMinutes = resolveDurationMinutes(assessment, frozenCount);
-    console.log(`[Session] Freezing all ${frozenCount} questions → duration ${durationMinutes} min`);
+    const durationMinutes = resolveDurationMinutes(assessment, frozenCount, candidateAssessment);
+    console.log(`[Session] Freezing all ${frozenCount} questions → duration ${durationMinutes} min (accommodation: +${Number(candidateAssessment?.time_extension_minutes) || 0} min)`);
 
     const expiresAt = new Date();
     expiresAt.setMinutes(expiresAt.getMinutes() + durationMinutes);
 
-    // STEP 8: Create session (unchanged)
+    // STEP 8: Create session
     const { data: newSession, error: createError } = await serviceClient
       .from('assessment_sessions')
       .insert({
@@ -333,7 +337,7 @@ export default async function handler(req, res) {
     }
     console.log('[Session] Created new session:', newSession.id, 'for assessment:', assessmentId);
 
-    // STEP 9: Freeze question set (unchanged)
+    // STEP 9: Freeze question set
     try {
       const rows = chosen.map((q, index) => ({
         session_id: newSession.id,
@@ -369,7 +373,7 @@ export default async function handler(req, res) {
       });
     }
 
-    // STEP 10: Update candidate_assessments (unchanged)
+    // STEP 10: Update candidate_assessments
     const { error: updateError } = await serviceClient
       .from('candidate_assessments')
       .update({
