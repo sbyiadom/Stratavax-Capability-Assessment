@@ -3,8 +3,8 @@
 // /api/supervisor/training-assignments. Also lists existing assignments
 // for this candidate (with cancel).
 
-import React, { useEffect, useState, useCallback } from 'react';
-import { supabase } from '../supabase/client';
+- import { supabase } from '../supabase/client';
++ import { supabase } from '../supabase/client';
 
 const RESOURCE_TYPES = [
   { value: 'link', label: 'Link' },
