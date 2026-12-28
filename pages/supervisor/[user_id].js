@@ -1,20 +1,14 @@
 // pages/supervisor/[user_id].js - APPROACH 1.5 + RISK LEVEL FIX
-// Keeps the hero banner, score panel, and action buttons from the original
-// supervisor report design. Replaces the tab content with <StratavaxReport />
-// so that the supervisor path, admin path, and any other report reader see
-// the same section cards, hand-authored narratives, and behavioural matrix.
-//
-// 2026-10-02: Risk level resolution fix — no hardcoded 'Medium' fallback.
-// Phase 8 (2026-10-03): local getTone/getToneLabel/getToneColor deleted.
-//   Now delegates to utils/scoring.getClassificationDetailsFromPercentage.
-//   This was the fifth copy of the band table in the codebase; it now
-//   uses the shared one.
+// 2026-12-28 (G4): Mounts <AccommodationControl /> in the score panel so
+//   supervisors/admins can set extra time on this candidate+assessment.
+//   Control is locked while an attempt is in progress.
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/router";
 import AppLayout from "../../components/AppLayout";
 import { supabase } from "../../supabase/client";
 import ResetAssessmentButton from "../../components/ResetAssessmentButton";
+import AccommodationControl from "../../components/AccommodationControl";
 import StratavaxReport from "../../components/reports/StratavaxReport";
 import {
   getClassificationDetailsFromPercentage,
@@ -22,12 +16,6 @@ import {
   toNumber,
 } from "../../utils/scoring";
 
-// ============================================================
-// RISK LEVEL RESOLUTION
-// Prefer the DB column (result.risk_level). Fall back to the report object's
-// copy, then to the proctoring summary, then to a value derived from
-// risk_score. Never return a hardcoded default like 'Medium'.
-// ============================================================
 function resolveRiskLevel(result, report, proctoringData) {
   const fromResult = result?.risk_level || result?.riskLevel;
   const fromReport = report?.riskLevel || report?.risk_level;
@@ -52,9 +40,6 @@ function resolveRiskLevel(result, report, proctoringData) {
   return 'Not available';
 }
 
-// ============================================================
-// HELPERS
-// ============================================================
 function safeObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
@@ -108,7 +93,6 @@ function isValidUUID(value) {
   );
 }
 
-// Band-derived colour and gradient, shared band table.
 function getToneColor(score) {
   return getClassificationDetailsFromPercentage(score).color;
 }
@@ -144,9 +128,6 @@ function ProgressBar({ value, color }) {
   );
 }
 
-// ============================================================
-// EXTRACT BEHAVIORAL DATA — for the matrix summary on the hero panel
-// ============================================================
 function extractBehavioralData(report) {
   const proctoring = report?.proctoring_data || {};
   const summary = proctoring?.summary || {};
@@ -184,9 +165,6 @@ function extractBehavioralData(report) {
   };
 }
 
-// ============================================================
-// AUTH HELPER
-// ============================================================
 async function ensureValidSession() {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError || !sessionData?.session) {
@@ -196,9 +174,6 @@ async function ensureValidSession() {
   return sessionData.session;
 }
 
-// ============================================================
-// PAGE
-// ============================================================
 export default function SupervisorUserReportPage() {
   const router = useRouter();
   const userId = router.query.user_id;
@@ -292,7 +267,6 @@ export default function SupervisorUserReportPage() {
         return;
       }
 
-      // Single report path (assessment_id provided)
       if (assessmentId && data.generatedReport) {
         const loadedReport = data.generatedReport;
         const loadedCandidate = data.candidate || null;
@@ -311,7 +285,6 @@ export default function SupervisorUserReportPage() {
         return;
       }
 
-      // List format
       const reports = data.reports || [];
       const candidates = data.candidates || [];
       const loadedCandidate = candidates.find(c => c.id === userId) || null;
@@ -399,15 +372,11 @@ export default function SupervisorUserReportPage() {
     }
   }
 
-  // ============================================================
-  // DERIVED VALUES
-  // ============================================================
   const cleanReport = safeObject(decodeDeep(report));
 
   const candidateName = cleanReport.candidateName || candidate?.full_name || candidate?.email || "Candidate";
   const assessmentName = cleanReport.assessmentName || assessment?.title || "Assessment";
 
-  // Phase 8: shared score resolver — same function every other page uses.
   const scoreInfo = calculateResultScore(cleanReport);
   const overallScore = scoreInfo.percentage;
   const classification = cleanReport.classification || cleanReport.overallClassification || scoreInfo.classification || "Not classified";
@@ -437,9 +406,6 @@ export default function SupervisorUserReportPage() {
     isTimeAbnormal: behavioralData.isTimeAbnormal
   };
 
-  // ============================================================
-  // LOADING / ERROR STATES
-  // ============================================================
   if (loading) {
     return (
       <AppLayout>
@@ -494,9 +460,6 @@ export default function SupervisorUserReportPage() {
     );
   }
 
-  // ============================================================
-  // SUCCESS RENDER
-  // ============================================================
   return (
     <AppLayout>
       <div style={styles.page}>
@@ -523,6 +486,13 @@ export default function SupervisorUserReportPage() {
                   <span style={getBadgeStyle(riskLevel)}>{riskLevel}</span>
                 </div>
                 <p style={styles.scorePanelMeta}>Responses: {safeNumber(responseCount, 0)}</p>
+
+                {/* G4: Accommodation control (extra time) — locked while in progress */}
+                {assessmentId && (
+                  <div style={{ marginTop: '12px' }}>
+                    <AccommodationControl candidateId={userId} assessmentId={assessmentId} />
+                  </div>
+                )}
 
                 <div style={{ marginTop: '12px' }}>
                   <ResetAssessmentButton
@@ -616,241 +586,51 @@ export default function SupervisorUserReportPage() {
 }
 
 // ============================================================
-// STYLES
+// STYLES (unchanged from previous)
 // ============================================================
 const styles = {
-  page: {
-    minHeight: "100vh",
-    background: "#f3f6fb",
-    padding: "28px 16px 48px",
-    color: "#172033",
-    position: "relative",
-    overflow: "hidden",
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif',
-  },
-  backgroundBlobOne: {
-    position: "absolute",
-    width: "420px",
-    height: "420px",
-    borderRadius: "999px",
-    background: "rgba(20, 184, 166, 0.18)",
-    top: "-160px",
-    right: "-120px",
-    filter: "blur(10px)",
-  },
-  backgroundBlobTwo: {
-    position: "absolute",
-    width: "360px",
-    height: "360px",
-    borderRadius: "999px",
-    background: "rgba(79, 70, 229, 0.12)",
-    bottom: "-160px",
-    left: "-120px",
-    filter: "blur(12px)",
-  },
+  page: { minHeight: "100vh", background: "#f3f6fb", padding: "28px 16px 48px", color: "#172033", position: "relative", overflow: "hidden", fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif' },
+  backgroundBlobOne: { position: "absolute", width: "420px", height: "420px", borderRadius: "999px", background: "rgba(20, 184, 166, 0.18)", top: "-160px", right: "-120px", filter: "blur(10px)" },
+  backgroundBlobTwo: { position: "absolute", width: "360px", height: "360px", borderRadius: "999px", background: "rgba(79, 70, 229, 0.12)", bottom: "-160px", left: "-120px", filter: "blur(12px)" },
   container: { maxWidth: "1220px", margin: "0 auto", position: "relative", zIndex: 1 },
-  hero: {
-    borderRadius: "30px",
-    padding: "30px",
-    boxShadow: "0 24px 80px rgba(15, 23, 42, 0.18)",
-    marginBottom: "20px",
-    color: "#ffffff",
-  },
-  heroContent: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) 310px",
-    gap: "24px",
-    alignItems: "stretch",
-  },
+  hero: { borderRadius: "30px", padding: "30px", boxShadow: "0 24px 80px rgba(15, 23, 42, 0.18)", marginBottom: "20px", color: "#ffffff" },
+  heroContent: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 310px", gap: "24px", alignItems: "stretch" },
   heroTextBlock: { display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "230px" },
-  heroBadge: {
-    display: "inline-flex",
-    width: "fit-content",
-    padding: "7px 12px",
-    borderRadius: "999px",
-    background: "rgba(255,255,255,0.18)",
-    color: "#ffffff",
-    fontWeight: 800,
-    fontSize: "12px",
-    textTransform: "uppercase",
-    letterSpacing: "0.08em",
-    marginBottom: "14px",
-  },
+  heroBadge: { display: "inline-flex", width: "fit-content", padding: "7px 12px", borderRadius: "999px", background: "rgba(255,255,255,0.18)", color: "#ffffff", fontWeight: 800, fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: "14px" },
   heroTitle: { margin: 0, fontSize: "44px", lineHeight: 1.1, color: "#ffffff", textShadow: "0 2px 18px rgba(0,0,0,0.15)" },
   heroSubtitle: { margin: "14px 0 0", fontSize: "17px", color: "rgba(255,255,255,0.9)" },
   heroMeta: { margin: "8px 0 0", fontSize: "13px", color: "rgba(255,255,255,0.78)", overflowWrap: "anywhere" },
-  scorePanel: {
-    background: "rgba(255,255,255,0.94)",
-    border: "1px solid rgba(255,255,255,0.55)",
-    borderRadius: "24px",
-    padding: "22px",
-    boxShadow: "0 18px 45px rgba(15, 23, 42, 0.16)",
-    color: "#172033",
-  },
+  scorePanel: { background: "rgba(255,255,255,0.94)", border: "1px solid rgba(255,255,255,0.55)", borderRadius: "24px", padding: "22px", boxShadow: "0 18px 45px rgba(15, 23, 42, 0.16)", color: "#172033" },
   scorePanelLabel: { margin: 0, color: "#667085", fontSize: "13px", fontWeight: 900, textTransform: "uppercase", letterSpacing: "0.05em" },
   scorePanelValue: { margin: "10px 0 10px", fontSize: "48px", lineHeight: 1, fontWeight: 900 },
   scorePanelFooter: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "14px" },
   scorePanelMeta: { margin: "12px 0 0", color: "#667085", fontSize: "13px" },
-  classificationBadge: {
-    display: "inline-flex",
-    borderRadius: "999px",
-    padding: "6px 10px",
-    background: "#f2f4f7",
-    color: "#344054",
-    fontSize: "12px",
-    fontWeight: 900,
-  },
-  downloadButton: {
-    marginTop: "16px",
-    width: "100%",
-    border: 0,
-    borderRadius: "14px",
-    padding: "13px 14px",
-    background: "linear-gradient(135deg, #0f766e 0%, #14b8a6 100%)",
-    color: "#ffffff",
-    fontWeight: 900,
-    cursor: "pointer",
-    fontSize: "14px",
-    boxShadow: "0 12px 26px rgba(15, 118, 110, 0.28)",
-  },
-  buttonDisabled: {
-    marginTop: "16px",
-    width: "100%",
-    border: 0,
-    borderRadius: "14px",
-    padding: "13px 14px",
-    background: "#98a2b3",
-    color: "#ffffff",
-    fontWeight: 900,
-    cursor: "not-allowed",
-    fontSize: "14px",
-  },
+  classificationBadge: { display: "inline-flex", borderRadius: "999px", padding: "6px 10px", background: "#f2f4f7", color: "#344054", fontSize: "12px", fontWeight: 900 },
+  downloadButton: { marginTop: "16px", width: "100%", border: 0, borderRadius: "14px", padding: "13px 14px", background: "linear-gradient(135deg, #0f766e 0%, #14b8a6 100%)", color: "#ffffff", fontWeight: 900, cursor: "pointer", fontSize: "14px", boxShadow: "0 12px 26px rgba(15, 118, 110, 0.28)" },
+  buttonDisabled: { marginTop: "16px", width: "100%", border: 0, borderRadius: "14px", padding: "13px 14px", background: "#98a2b3", color: "#ffffff", fontWeight: 900, cursor: "not-allowed", fontSize: "14px" },
   pdfError: { margin: "10px 0 0", color: "#b42318", fontSize: "12px", lineHeight: 1.4 },
   progressTrack: { width: "100%", height: "10px", borderRadius: "999px", background: "#e4e7ec", overflow: "hidden" },
-  reportSection: {
-    background: "rgba(255,255,255,0.95)",
-    borderRadius: "24px",
-    padding: "8px",
-    marginBottom: "18px",
-    boxShadow: "0 18px 48px rgba(16, 24, 40, 0.07)",
-  },
-  sectionShell: {
-    background: "rgba(255,255,255,0.95)",
-    border: "1px solid #eaecf0",
-    borderRadius: "24px",
-    padding: "24px",
-    boxShadow: "0 18px 48px rgba(16, 24, 40, 0.07)",
-    marginBottom: "18px",
-  },
+  reportSection: { background: "rgba(255,255,255,0.95)", borderRadius: "24px", padding: "8px", marginBottom: "18px", boxShadow: "0 18px 48px rgba(16, 24, 40, 0.07)" },
+  sectionShell: { background: "rgba(255,255,255,0.95)", border: "1px solid #eaecf0", borderRadius: "24px", padding: "24px", boxShadow: "0 18px 48px rgba(16, 24, 40, 0.07)", marginBottom: "18px" },
   sectionTitle: { margin: 0, fontSize: "22px", color: "#101828" },
   bodyText: { margin: "0 0 12px", color: "#344054", lineHeight: 1.7, fontSize: "15px" },
   mutedText: { margin: "8px 0 0", color: "#667085", lineHeight: 1.6, fontSize: "14px" },
   loadingBar: { height: "10px", borderRadius: "999px", overflow: "hidden", background: "#e4e7ec", marginBottom: "14px" },
   loadingPulse: { height: "100%", width: "45%", borderRadius: "999px", background: "linear-gradient(135deg, #0f766e 0%, #14b8a6 100%)" },
-  errorCard: {
-    background: "#fff5f5",
-    borderRadius: "24px",
-    padding: "24px",
-    border: "1px solid #fecaca",
-    marginBottom: "18px",
-    textAlign: "center",
-  },
+  errorCard: { background: "#fff5f5", borderRadius: "24px", padding: "24px", border: "1px solid #fecaca", marginBottom: "18px", textAlign: "center" },
   errorText: { margin: "10px 0", color: "#b42318", fontWeight: 900 },
-  backButton: {
-    padding: "10px 24px",
-    background: "#0a1929",
-    color: "white",
-    border: "none",
-    borderRadius: "8px",
-    fontSize: "14px",
-    fontWeight: 700,
-    cursor: "pointer",
-    marginTop: "16px",
-  },
-  badgeNeutral: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: "999px",
-    padding: "7px 11px",
-    background: "#eef4ff",
-    color: "#3538cd",
-    fontWeight: 900,
-    fontSize: "12px",
-  },
-  badgeWarm: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: "999px",
-    padding: "7px 11px",
-    background: "#fff7ed",
-    color: "#c2410c",
-    fontWeight: 900,
-    fontSize: "12px",
-  },
-  badgeGood: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: "999px",
-    padding: "7px 11px",
-    background: "#ecfdf3",
-    color: "#027a48",
-    fontWeight: 900,
-    fontSize: "12px",
-  },
-  badgeCritical: {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: "999px",
-    padding: "7px 11px",
-    background: "#fef3f2",
-    color: "#b42318",
-    fontWeight: 900,
-    fontSize: "12px",
-  },
-  behavioralMatrixSection: {
-    background: "white",
-    borderRadius: "12px",
-    padding: "16px 20px",
-    marginTop: "18px",
-    marginBottom: "16px",
-    boxShadow: "0 2px 8px rgba(0,0,0,0.06)",
-    border: "1px solid #e2e8f0",
-  },
+  backButton: { padding: "10px 24px", background: "#0a1929", color: "white", border: "none", borderRadius: "8px", fontSize: "14px", fontWeight: 700, cursor: "pointer", marginTop: "16px" },
+  badgeNeutral: { display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: "999px", padding: "7px 11px", background: "#eef4ff", color: "#3538cd", fontWeight: 900, fontSize: "12px" },
+  badgeWarm: { display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: "999px", padding: "7px 11px", background: "#fff7ed", color: "#c2410c", fontWeight: 900, fontSize: "12px" },
+  badgeGood: { display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: "999px", padding: "7px 11px", background: "#ecfdf3", color: "#027a48", fontWeight: 900, fontSize: "12px" },
+  badgeCritical: { display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: "999px", padding: "7px 11px", background: "#fef3f2", color: "#b42318", fontWeight: 900, fontSize: "12px" },
+  behavioralMatrixSection: { background: "white", borderRadius: "12px", padding: "16px 20px", marginTop: "18px", marginBottom: "16px", boxShadow: "0 2px 8px rgba(0,0,0,0.06)", border: "1px solid #e2e8f0" },
   matrixTitle: { fontSize: "14px", fontWeight: 600, color: "#0a1929", margin: "0 0 12px 0" },
   matrixTableWrapper: { overflowX: "auto", marginBottom: "10px" },
   matrixTable: { width: "100%", borderCollapse: "collapse", fontSize: "13px", minWidth: "600px" },
-  matrixTh: {
-    textAlign: "left",
-    padding: "8px 10px",
-    background: "#f8fafc",
-    borderBottom: "2px solid #0a1929",
-    fontWeight: 600,
-    color: "#0a1929",
-    fontSize: "10px",
-    textTransform: "uppercase",
-    letterSpacing: "0.03em",
-    whiteSpace: "nowrap",
-  },
-  matrixTd: {
-    padding: "8px 10px",
-    borderBottom: "1px solid #e2e8f0",
-    color: "#2d3748",
-    fontSize: "13px",
-    fontWeight: 500,
-  },
-  matrixFooter: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingTop: "10px",
-    borderTop: "1px solid #e2e8f0",
-    flexWrap: "wrap",
-    gap: "8px",
-  },
+  matrixTh: { textAlign: "left", padding: "8px 10px", background: "#f8fafc", borderBottom: "2px solid #0a1929", fontWeight: 600, color: "#0a1929", fontSize: "10px", textTransform: "uppercase", letterSpacing: "0.03em", whiteSpace: "nowrap" },
+  matrixTd: { padding: "8px 10px", borderBottom: "1px solid #e2e8f0", color: "#2d3748", fontSize: "13px", fontWeight: 500 },
+  matrixFooter: { display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "10px", borderTop: "1px solid #e2e8f0", flexWrap: "wrap", gap: "8px" },
   matrixRisk: { fontSize: "13px", fontWeight: 500, color: "#475569" },
   matrixFlags: { fontSize: "13px", color: "#64748b" },
 };
