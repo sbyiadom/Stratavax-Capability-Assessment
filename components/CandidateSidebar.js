@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/router";
+import { supabase } from "../supabase/client";
 
 // ============================================================
 // Inline SVG icons
@@ -122,6 +123,17 @@ const Icon = {
       <path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.9 5.8 21.3l2.4-7.4L2 9.4h7.6z" />
     </svg>
   ),
+  Training: (props) => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+      strokeLinejoin="round" {...props}>
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+      <path d="M8 7h8" />
+      <path d="M8 11h8" />
+      <path d="M8 15h5" />
+    </svg>
+  ),
 };
 
 // ============================================================
@@ -144,6 +156,7 @@ const NAV_SECTIONS = [
       { key: "in_progress", label: "In Progress",     href: "/candidate/dashboard?filter=in_progress", icon: "InProgress",     exact: false, filterKey: "in_progress", isFilterChild: true },
       { key: "completed",   label: "Completed",       href: "/candidate/dashboard?filter=completed",   icon: "Completed",      exact: false, filterKey: "completed", isFilterChild: true },
       { key: "blocked",     label: "Blocked",         href: "/candidate/dashboard?filter=blocked",     icon: "Blocked",        exact: false, filterKey: "blocked", isFilterChild: true },
+      { key: "training",    label: "Training",        href: "/candidate/training",                     icon: "Training",       exact: false, special: "training" },
     ],
   },
   {
@@ -219,6 +232,7 @@ export default function CandidateSidebar({
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [isTablet, setIsTablet] = useState(false);
+  const [trainingOpenCount, setTrainingOpenCount] = useState(null);
 
   useEffect(() => {
     function update() {
@@ -235,6 +249,29 @@ export default function CandidateSidebar({
     setCollapsed(isTablet);
   }, [isTablet]);
 
+  // D1: fetch open training count (assigned + in_progress)
+  useEffect(() => {
+    let cancelled = false;
+    async function loadTrainingCount() {
+      try {
+        const { data: sess } = await supabase.auth.getSession();
+        const token = sess?.session?.access_token;
+        if (!token) return;
+        const res = await fetch("/api/candidate/training-assignments", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (!cancelled && data?.success) {
+          setTrainingOpenCount(Number(data.openCount || 0));
+        }
+      } catch (e) {
+        // non-fatal
+      }
+    }
+    loadTrainingCount();
+    return () => { cancelled = true; };
+  }, [router.pathname]);
+
   const path = activePath || (router ? router.pathname : "");
   const queryFilter = router.query?.filter || null;
   const effectiveCollapsed = collapsed;
@@ -242,6 +279,9 @@ export default function CandidateSidebar({
   function itemIsActive(item) {
     if (item.special === "self-assessment") {
       return path.startsWith("/candidate/self-assessment");
+    }
+    if (item.special === "training") {
+      return path.startsWith("/candidate/training");
     }
     if (item.filterKey) {
       if (path !== "/candidate/dashboard") return false;
@@ -259,7 +299,6 @@ export default function CandidateSidebar({
 
   return (
     <aside style={{ ...styles.sidebar, width: effectiveCollapsed ? 72 : 260 }}>
-      {/* Focus-visible ring — WCAG 2.1 AA 2.4.7 */}
       <style jsx>{`
         a:focus-visible, button:focus-visible {
           outline: 2px solid #ffd700;
@@ -268,7 +307,6 @@ export default function CandidateSidebar({
         }
       `}</style>
 
-      {/* Brand */}
       <div
         style={{
           ...styles.brand,
@@ -295,7 +333,6 @@ export default function CandidateSidebar({
         )}
       </div>
 
-      {/* Nav */}
       <nav style={styles.nav}>
         {NAV_SECTIONS.map((section) => (
           <div key={section.label} style={styles.navSection}>
@@ -305,7 +342,8 @@ export default function CandidateSidebar({
             {section.items.map((item) => {
               const active = !item.disabled && itemIsActive(item);
               const IconCmp = Icon[item.icon];
-              const count = item.filterKey ? getCount(item.filterKey) : null;
+              const isTraining = item.special === "training";
+              const count = item.filterKey ? getCount(item.filterKey) : (isTraining ? trainingOpenCount : null);
               const isSelfAssessment = item.special === "self-assessment";
               const isZeroCount = count !== null && count === 0;
 
@@ -433,7 +471,6 @@ export default function CandidateSidebar({
         ))}
       </nav>
 
-      {/* User block */}
       <div
         style={{
           ...styles.userBlock,
