@@ -76,7 +76,6 @@ const Icon = {
       <path d="M4 7h16M4 12h16M4 17h16" />
     </svg>
   ),
-  // Assessment category icons
   AllAssessments: (props) => (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
       stroke="currentColor" strokeWidth="2" strokeLinecap="round"
@@ -139,14 +138,12 @@ const NAV_SECTIONS = [
   {
     label: "ASSESSMENTS",
     items: [
-      // Self-assessment link — top of the section, prominent.
-      // Navigates to the self-assessment runner page (starts a session if needed).
-      { key: "self-assessment", label: "Self-Assessment", href: "/candidate/self-assessment/start", icon: "SelfAssessment", exact: false, special: "self-assessment" },
-      { key: "all",         label: "All Assessments", href: "/candidate/dashboard?filter=all",         icon: "AllAssessments", exact: false, filterKey: "all" },
-      { key: "ready",       label: "Ready",           href: "/candidate/dashboard?filter=ready",       icon: "Ready",          exact: false, filterKey: "ready" },
-      { key: "in_progress", label: "In Progress",     href: "/candidate/dashboard?filter=in_progress", icon: "InProgress",     exact: false, filterKey: "in_progress" },
-      { key: "completed",   label: "Completed",       href: "/candidate/dashboard?filter=completed",   icon: "Completed",      exact: false, filterKey: "completed" },
-      { key: "blocked",     label: "Blocked",         href: "/candidate/dashboard?filter=blocked",     icon: "Blocked",        exact: false, filterKey: "blocked" },
+      { key: "self-assessment", label: "Self-Assessment", href: "/candidate/self-assessment/start", icon: "SelfAssessment", exact: false, special: "self-assessment", dividerAfter: true },
+      { key: "all",         label: "All Assessments", href: "/candidate/dashboard?filter=all",         icon: "AllAssessments", exact: false, filterKey: "all", isFilterParent: true },
+      { key: "ready",       label: "Ready",           href: "/candidate/dashboard?filter=ready",       icon: "Ready",          exact: false, filterKey: "ready", isFilterChild: true },
+      { key: "in_progress", label: "In Progress",     href: "/candidate/dashboard?filter=in_progress", icon: "InProgress",     exact: false, filterKey: "in_progress", isFilterChild: true },
+      { key: "completed",   label: "Completed",       href: "/candidate/dashboard?filter=completed",   icon: "Completed",      exact: false, filterKey: "completed", isFilterChild: true },
+      { key: "blocked",     label: "Blocked",         href: "/candidate/dashboard?filter=blocked",     icon: "Blocked",        exact: false, filterKey: "blocked", isFilterChild: true },
     ],
   },
   {
@@ -243,7 +240,6 @@ export default function CandidateSidebar({
   const effectiveCollapsed = collapsed;
 
   function itemIsActive(item) {
-    // Self-assessment special link — active when we're on the run page.
     if (item.special === "self-assessment") {
       return path.startsWith("/candidate/self-assessment");
     }
@@ -263,6 +259,15 @@ export default function CandidateSidebar({
 
   return (
     <aside style={{ ...styles.sidebar, width: effectiveCollapsed ? 72 : 260 }}>
+      {/* Focus-visible ring — WCAG 2.1 AA 2.4.7 */}
+      <style jsx>{`
+        a:focus-visible, button:focus-visible {
+          outline: 2px solid #ffd700;
+          outline-offset: -2px;
+          border-radius: 10px;
+        }
+      `}</style>
+
       {/* Brand */}
       <div
         style={{
@@ -302,8 +307,8 @@ export default function CandidateSidebar({
               const IconCmp = Icon[item.icon];
               const count = item.filterKey ? getCount(item.filterKey) : null;
               const isSelfAssessment = item.special === "self-assessment";
+              const isZeroCount = count !== null && count === 0;
 
-              // Self-assessment status pill (optional)
               const statusTag = isSelfAssessment && selfAssessmentStatus ? (
                 selfAssessmentStatus === "completed" ? "Done"
                 : selfAssessmentStatus === "in_progress" ? "Resume"
@@ -319,8 +324,6 @@ export default function CandidateSidebar({
                         ? "#ffd700"
                         : item.disabled
                         ? "rgba(255,255,255,0.25)"
-                        : isSelfAssessment
-                        ? "#a5b4fc"
                         : "rgba(255,255,255,0.7)",
                     }}
                   >
@@ -334,8 +337,6 @@ export default function CandidateSidebar({
                           ? "white"
                           : item.disabled
                           ? "rgba(255,255,255,0.3)"
-                          : isSelfAssessment
-                          ? "rgba(199,210,254,0.95)"
                           : "rgba(255,255,255,0.75)",
                       }}
                     >
@@ -348,16 +349,16 @@ export default function CandidateSidebar({
                         ...styles.statusTag,
                         background:
                           selfAssessmentStatus === "completed"
-                            ? "rgba(34,197,94,0.18)"
-                            : "rgba(251,191,36,0.18)",
+                            ? "rgba(34,197,94,0.22)"
+                            : "rgba(251,191,36,0.22)",
                         color:
                           selfAssessmentStatus === "completed"
-                            ? "#86efac"
+                            ? "#4ade80"
                             : "#fcd34d",
                         border: `1px solid ${
                           selfAssessmentStatus === "completed"
-                            ? "rgba(34,197,94,0.35)"
-                            : "rgba(251,191,36,0.35)"
+                            ? "rgba(34,197,94,0.4)"
+                            : "rgba(251,191,36,0.4)"
                         }`,
                       }}
                     >
@@ -370,6 +371,7 @@ export default function CandidateSidebar({
                         ...styles.countBadge,
                         background: active ? "rgba(255,215,0,0.15)" : "rgba(255,255,255,0.08)",
                         color: active ? "#ffd700" : "rgba(255,255,255,0.7)",
+                        opacity: isZeroCount && !active ? 0.55 : 1,
                       }}
                     >
                       {count}
@@ -387,16 +389,10 @@ export default function CandidateSidebar({
               const sharedStyle = {
                 ...styles.navItem,
                 justifyContent: effectiveCollapsed ? "center" : "flex-start",
-                background: active
-                  ? "rgba(255,255,255,0.06)"
-                  : isSelfAssessment
-                  ? "rgba(99,102,241,0.10)"
-                  : "transparent",
+                background: active ? "rgba(255,255,255,0.10)" : "transparent",
                 cursor: item.disabled ? "not-allowed" : "pointer",
-                opacity: item.disabled ? 0.7 : 1,
-                ...(isSelfAssessment
-                  ? { border: "1px solid rgba(129,140,248,0.25)" }
-                  : {}),
+                opacity: item.disabled ? 0.7 : isZeroCount && !active ? 0.68 : 1,
+                ...(item.isFilterChild && !effectiveCollapsed ? { paddingLeft: 28 } : {}),
               };
 
               if (item.disabled) {
@@ -408,25 +404,29 @@ export default function CandidateSidebar({
               }
 
               return (
-                <Link
-                  key={item.key}
-                  href={item.href}
-                  style={sharedStyle}
-                  title={effectiveCollapsed ? item.label : undefined}
-                  onClick={() => {
-                    if (onCloseMobile && typeof window !== "undefined" && window.innerWidth < 768) {
-                      onCloseMobile();
-                    }
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!active) e.currentTarget.style.background = isSelfAssessment ? "rgba(99,102,241,0.16)" : "rgba(255,255,255,0.04)";
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!active) e.currentTarget.style.background = isSelfAssessment ? "rgba(99,102,241,0.10)" : "transparent";
-                  }}
-                >
-                  {content}
-                </Link>
+                <div key={item.key}>
+                  <Link
+                    href={item.href}
+                    style={sharedStyle}
+                    title={effectiveCollapsed ? item.label : undefined}
+                    onClick={() => {
+                      if (onCloseMobile && typeof window !== "undefined" && window.innerWidth < 768) {
+                        onCloseMobile();
+                      }
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!active) e.currentTarget.style.background = "rgba(255,255,255,0.05)";
+                    }}
+                    onMouseLeave={(e) => {
+                      if (!active) e.currentTarget.style.background = "transparent";
+                    }}
+                  >
+                    {content}
+                  </Link>
+                  {item.dividerAfter && !effectiveCollapsed && (
+                    <div style={styles.hairline} />
+                  )}
+                </div>
               );
             })}
           </div>
@@ -509,7 +509,7 @@ const styles = {
   navItem: {
     position: "relative", display: "flex", alignItems: "center", gap: 12,
     padding: "10px 12px", borderRadius: 10, textDecoration: "none",
-    transition: "background 150ms ease", overflow: "hidden", minHeight: 42,
+    transition: "background 150ms ease, opacity 150ms ease", overflow: "hidden", minHeight: 42,
   },
   navIcon: { display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, width: 20, transition: "color 150ms ease" },
   navLabel: { fontSize: 13.5, fontWeight: 500, letterSpacing: "0.01em", whiteSpace: "nowrap", flex: 1, transition: "color 150ms ease" },
@@ -521,6 +521,11 @@ const styles = {
     border: "1px solid rgba(255,215,0,0.2)", padding: "2px 6px", borderRadius: 4,
   },
   activeBar: { position: "absolute", left: 0, top: 8, bottom: 8, width: 3, background: "#ffd700", borderRadius: "0 3px 3px 0" },
+  hairline: {
+    height: 1,
+    background: "rgba(255,255,255,0.08)",
+    margin: "8px 4px",
+  },
   userBlock: { borderTop: "1px solid rgba(255,255,255,0.06)", display: "flex", flexDirection: "column", gap: 10, background: "rgba(0,0,0,0.18)" },
   userRow: { display: "flex", alignItems: "center", gap: 10, minWidth: 0 },
   avatar: {
