@@ -8,6 +8,9 @@
 // Phase 8.3 (2026-11-13): Enterprise Autosave (retry queue) + Session Recovery.
 // v19 (self-assessment): early-return to dedicated self-assessment runner
 //      when session.mode === 'self' or ?mode=self is present.
+// v20 (2026-12-28): Retry queue persisted to localStorage so pending
+//      answers survive a reload/crash on flaky networks. Rehydrated on
+//      init and drained by the retry loop. Cleared when empty or on submit.
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
@@ -225,6 +228,53 @@ function AssessmentContent() {
   const isForcedChoice = currentScoringMode === "forced_choice";
   const isMultipleCorrect = isNationalService ? false : Boolean(currentQuestion.isMultipleCorrect);
 
+  // ============================================================
+  // v20: RETRY QUEUE LOCALSTORAGE PERSISTENCE
+  // ============================================================
+  function retryQueueStorageKey(sid) {
+    return sid ? `retry_queue_${sid}` : null;
+  }
+
+  function persistRetryQueueToStorage(queue) {
+    if (typeof window === "undefined") return;
+    const key = retryQueueStorageKey(sessionIdRef.current);
+    if (!key) return;
+    try {
+      if (queue && Object.keys(queue).length > 0) {
+        localStorage.setItem(key, JSON.stringify(queue));
+      } else {
+        localStorage.removeItem(key);
+      }
+    } catch (e) {
+      console.warn("[RetryQueue] Failed to persist to localStorage:", e);
+    }
+  }
+
+  function clearRetryQueueStorage() {
+    if (typeof window === "undefined") return;
+    const key = retryQueueStorageKey(sessionIdRef.current);
+    if (!key) return;
+    try { localStorage.removeItem(key); } catch (e) { /* ignore */ }
+  }
+
+  function restoreRetryQueueFromStorage(sid) {
+    if (typeof window === "undefined" || !sid) return {};
+    try {
+      const raw = localStorage.getItem(retryQueueStorageKey(sid));
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    } catch (e) {
+      console.warn("[RetryQueue] Failed to restore from localStorage:", e);
+    }
+    return {};
+  }
+
+  // Persist whenever the queue changes.
+  useEffect(() => {
+    if (sessionIdRef.current) persistRetryQueueToStorage(retryQueue);
+  }, [retryQueue]);
+
   function getForcedChoicePicks(questionId) {
     const entry = answers[questionId];
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) return { most: null, least: null };
@@ -404,6 +454,7 @@ function AssessmentContent() {
 
       setAlreadySubmitted(true);
       setShowSuccessModal(true);
+      clearRetryQueueStorage();
       setTimeout(() => router.push('/candidate/assessment-complete'), 2000);
     } catch (err) {
       console.error('[AutoSubmit] Failed:', err);
@@ -423,7 +474,7 @@ function AssessmentContent() {
     const currentChangeCount = safeNumber(answerChangeCount[questionId], 0);
     const nextChangeCount = isChange ? currentChangeCount + 1 : currentChangeCount;
     if (isChange) setAnswerChangeCount(prev => ({ ...prev, [questionId]: nextChangeCount }));
-    
+
     setSaveStatus(prev => ({ ...prev, [questionId]: "saving" }));
     const timeSpentSeconds = Math.floor((Date.now() - questionStartTime) / 1000);
     const timeOnQuestion = Math.floor((Date.now() - (questionStartTimes[questionId] || questionStartTime)) / 1000);
@@ -470,13 +521,13 @@ function AssessmentContent() {
       setSaveStatus(prev => ({ ...prev, [questionId]: "error" }));
       setRetryQueue(prev => ({ ...prev, [questionId]: payload }));
     }
-    
+
     setTimeout(() => {
       setSaveStatus(prev => {
         if (prev[questionId] === "error") return prev;
-        const n = { ...prev }; 
-        delete n[questionId]; 
-        return n; 
+        const n = { ...prev };
+        delete n[questionId];
+        return n;
       });
     }, 900);
     setQuestionStartTime(Date.now());
@@ -509,7 +560,7 @@ function AssessmentContent() {
           console.warn(`Retry failed for question ${qId}`);
         }
       }
-      
+
       setIsRetrying(false);
 
       if (successCount > 0) {
@@ -800,6 +851,14 @@ function AssessmentContent() {
             const idx = sessionData.current_question_index;
             if (Number.isFinite(idx) && idx > 0 && idx < questionData.length) { setCurrentIndex(idx); }
           }
+
+          // v20: Restore pending retry queue BEFORE loading responses so that
+          // any answers that failed to save before the reload are re-queued
+          // and drained by the background retry loop.
+          const restoredQueue = restoreRetryQueueFromStorage(sessionData.id);
+          if (restoredQueue && Object.keys(restoredQueue).length > 0) {
+            setRetryQueue(restoredQueue);
+          }
         }
 
         if (sessionData && sessionData.id) {
@@ -900,7 +959,7 @@ function AssessmentContent() {
       alert("Time has expired! The assessment is being submitted automatically."); return;
     }
     if (isAutoSubmitting || nextIndex < 0 || nextIndex >= questions.length) return;
-    
+
     setCurrentIndex(nextIndex);
     setQuestionStartTime(Date.now());
     setShowMobileNavigator(false);
@@ -957,6 +1016,7 @@ function AssessmentContent() {
       const result = await submitAssessment(sessionIdRef.current, false, null, false, proctoringData, assessmentId);
       setAlreadySubmitted(true);
       setShowSuccessModal(true);
+      clearRetryQueueStorage();
       setTimeout(() => router.push('/candidate/assessment-complete'), 2000);
     } catch (err) {
       console.error("Submission error:", err);
