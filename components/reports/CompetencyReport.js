@@ -3,22 +3,10 @@
 // Phase 6.5 — Renders the top-level narrative when present.
 // Updated: opt-in `compact` prop + numeric cohort range + dot clamp.
 // Band colors unified with PERFORMANCE_BANDS from utils/scoring.js.
-//
-// Pure presentational component.
-// Consumes the payload shape from /api/reports/competency-summary or
-// /api/assessment-report/[resultId] (via competencySummary).
-//
-// Two modes:
-//   mode="single" → per-candidate profile with cohort band + narrative
-//   mode="rollup" → per-assessment aggregate table
-//
-// No data fetching. No side effects.
+// 2026-12-30: Displays explicit percentile when cohort.percentile is present.
 
 import React from 'react';
 
-// ============================================================
-// CONSTANTS — unified with PERFORMANCE_BANDS in utils/scoring.js
-// ============================================================
 const CLASSIFICATION_COLORS = {
   'Exceptional':          { bg: '#ecfdf5', fg: '#0f766e', bar: '#0f766e' },
   'Strong Performer':     { bg: '#eff6ff', fg: '#2563eb', bar: '#2563eb' },
@@ -53,6 +41,14 @@ function fmtPct(value) {
   return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
 }
 
+function ordinal(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return '';
+  const s = ['th', 'st', 'nd', 'rd'];
+  const mod = v % 100;
+  return v + (s[(mod - 20) % 10] || s[mod] || s[0]);
+}
+
 function classificationStyle(classification) {
   return CLASSIFICATION_COLORS[classification] || {
     bg: '#f1f5f9', fg: '#475569', bar: '#94a3b8',
@@ -67,9 +63,6 @@ function spreadStyle(signal) {
   return SPREAD_COLORS[signal] || null;
 }
 
-// ============================================================
-// STYLES
-// ============================================================
 const styles = {
   wrapper: {
     background: '#ffffff',
@@ -122,6 +115,7 @@ const styles = {
   bandMeta: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: '#64748b', marginTop: '6px', flexWrap: 'wrap', gap: '8px' },
   discriminationTag: { display: 'inline-block', padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 600, letterSpacing: '0.02em' },
   cohortMetaText: { fontSize: '11px', color: '#94a3b8' },
+  percentileTag: { display: 'inline-block', padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 700, background: '#eef2ff', color: '#4f46e5', marginLeft: '8px' },
 
   table: { width: '100%', borderCollapse: 'collapse', fontSize: '13px' },
   th: { textAlign: 'left', padding: '10px 12px', background: '#f8fafc', color: '#475569', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', borderBottom: '2px solid #e2e8f0', whiteSpace: 'nowrap' },
@@ -140,9 +134,6 @@ const styles = {
   note: { marginTop: '16px', padding: '10px 14px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', fontSize: '12px', color: '#64748b', lineHeight: 1.6 },
 };
 
-// ============================================================
-// NARRATIVE BLOCK
-// ============================================================
 function NarrativeBlock({ narrative }) {
   if (!narrative || typeof narrative !== 'object') return null;
 
@@ -174,9 +165,6 @@ function NarrativeBlock({ narrative }) {
   );
 }
 
-// ============================================================
-// SINGLE MODE — one competency row with cohort band
-// ============================================================
 function SingleCompetencyRow({ competency, isLast, compact = false }) {
   const name = competency?.name || 'Unknown competency';
   const category = competency?.category || null;
@@ -191,6 +179,7 @@ function SingleCompetencyRow({ competency, isLast, compact = false }) {
   const cohortMin = cohort?.min;
   const cohortMax = cohort?.max;
   const discrimination = cohort?.discrimination || null;
+  const percentile = cohort?.percentile;
 
   const clsStyle = classificationStyle(classification);
   const discStyle = discriminationStyle(discrimination);
@@ -214,6 +203,9 @@ function SingleCompetencyRow({ competency, isLast, compact = false }) {
         </div>
         <div style={styles.singleRight}>
           <span style={styles.singleScore}>{fmtPct(pct)}</span>
+          {Number.isFinite(Number(percentile)) && (
+            <span style={styles.percentileTag}>{ordinal(percentile)} percentile</span>
+          )}
           {classification && (
             <span style={{ ...styles.classificationBadge, background: clsStyle.bg, color: clsStyle.fg }}>
               {classification}
@@ -245,7 +237,7 @@ function SingleCompetencyRow({ competency, isLast, compact = false }) {
         </>
       ) : (
         <div style={styles.cohortMetaText}>
-          Cohort comparison unavailable (n&nbsp;=&nbsp;{cohortN}).
+          Cohort comparison unavailable (n = {cohortN}).
         </div>
       )}
 
@@ -267,9 +259,6 @@ function SingleCompetencyRow({ competency, isLast, compact = false }) {
   );
 }
 
-// ============================================================
-// ROLLUP MODE — one row per competency, aggregate stats
-// ============================================================
 function RollupRow({ competency, isLast }) {
   const name = competency?.name || 'Unknown competency';
   const category = competency?.category || null;
@@ -343,9 +332,6 @@ function RollupRow({ competency, isLast }) {
   );
 }
 
-// ============================================================
-// MAIN COMPONENT
-// ============================================================
 export default function CompetencyReport({
   mode = 'single',
   data,
@@ -476,7 +462,7 @@ export default function CompetencyReport({
 
           <div style={styles.note}>
             <strong>Reading this table:</strong> Std Dev measures how widely scores are spread across
-            candidates. When Std Dev is below 5 points (flagged as “Low discrimination”), the
+            candidates. When Std Dev is below 5 points (flagged as "Low discrimination"), the
             competency is not separating candidates — the questions for that competency may need
             review. This is a signal about the <em>assessment</em>, not about any individual.
           </div>
