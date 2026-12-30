@@ -1,18 +1,15 @@
 // pages/api/assessment-report/[resultId].js
 // FINAL PRODUCTION CLEAN VERSION — with Phase 6 competency summary embedded.
 // Phase 6.5: competency narrative generated and attached to competencySummary.
+// 2026-12-30: Adds explicit percentile to each competency.cohort (rank within cohort).
 
 import { createClient } from '@supabase/supabase-js';
 
-// Phase 6.5 — competency narrative generator
 import {
   generateCompetencyNarrative,
   generateSupervisorImplication as generateCompetencySupervisorImplication,
 } from '../../../utils/competencyNarrative';
 
-// ============================================================
-// 🟢 HELPERS: REPORT DATA & CATEGORY NORMALIZATION
-// ============================================================
 function getReportData(result) {
   const raw = result?.report_data;
   if (!raw) return {};
@@ -63,9 +60,6 @@ function normalizeCategoryScores(result) {
   return [];
 }
 
-// ============================================================
-// 🟢 PHASE 6 — COMPETENCY SUMMARY HELPERS
-// ============================================================
 const CLASSIFICATION_ORDER = [
   'Exceptional',
   'Strong Performer',
@@ -102,15 +96,8 @@ function classifyDiscrimination(sd) {
   return 'good';
 }
 
-/**
- * Build the competencySummary payload for a single candidate's attempt.
- * Matches the shape returned by /api/reports/competency-summary?resultId=...
- * Phase 6.5: also generates a top-level narrative and supervisor implication.
- * Returns null on any hard failure so the caller can degrade gracefully.
- */
 async function buildCompetencySummary(serviceClient, candidateId, assessmentId, candidateName, assessmentTitle) {
   try {
-    // 1. Candidate's competency rows for this assessment
     const { data: candidateRows, error: candidateError } = await serviceClient
       .from('candidate_competency_scores')
       .select('competency_id, raw_score, max_possible, percentage, classification, question_count')
@@ -140,7 +127,6 @@ async function buildCompetencySummary(serviceClient, candidateId, assessmentId, 
       };
     }
 
-    // 2. Competency metadata
     const competencyIds = candidateRows.map((r) => r.competency_id);
     const { data: competencyMeta, error: metaError } = await serviceClient
       .from('competencies')
@@ -159,7 +145,6 @@ async function buildCompetencySummary(serviceClient, candidateId, assessmentId, 
     const metaMap = {};
     (competencyMeta || []).forEach((c) => { metaMap[c.id] = c; });
 
-    // 3. Cohort rows for the same assessment — used for band stats
     const { data: cohortRows, error: cohortError } = await serviceClient
       .from('candidate_competency_scores')
       .select('competency_id, candidate_id, percentage')
@@ -172,7 +157,6 @@ async function buildCompetencySummary(serviceClient, candidateId, assessmentId, 
         details: cohortError.details,
         assessmentId,
       });
-      // Cohort failure is not fatal — fall through with no cohort data
     }
 
     const cohortByCompetency = {};
@@ -182,7 +166,6 @@ async function buildCompetencySummary(serviceClient, candidateId, assessmentId, 
       cohortByCompetency[key].push(safeNum(row.percentage, 0));
     });
 
-    // 4. Build the per-competency entries
     const competencies = candidateRows.map((row) => {
       const meta = metaMap[row.competency_id] || {
         name: 'Unknown',
@@ -196,6 +179,12 @@ async function buildCompetencySummary(serviceClient, candidateId, assessmentId, 
         ? round1(cohort.reduce((a, b) => a + b, 0) / cohort.length)
         : null;
       const cohortSd = cohort.length >= 2 ? round1(computeStddev(cohort)) : null;
+
+      // 2026-12-30: explicit percentile (rank of candidate's percentage within cohort).
+      const candidatePct = safeNum(row.percentage, 0);
+      const percentile = cohort.length > 0
+        ? Math.round((cohort.filter((v) => v <= candidatePct).length / cohort.length) * 100)
+        : null;
 
       return {
         competencyId: row.competency_id,
@@ -214,6 +203,7 @@ async function buildCompetencySummary(serviceClient, candidateId, assessmentId, 
           mean: cohortMean,
           stddev: cohortSd,
           discrimination: cohortSd !== null ? classifyDiscrimination(cohortSd) : null,
+          percentile,
         },
       };
     });
@@ -223,9 +213,6 @@ async function buildCompetencySummary(serviceClient, candidateId, assessmentId, 
       return a.name.localeCompare(b.name);
     });
 
-    // ============================================================
-    // PHASE 6.5 — Generate the top-level narrative
-    // ============================================================
     let narrative = null;
     try {
       const narrativeBase = generateCompetencyNarrative({
@@ -267,9 +254,6 @@ async function buildCompetencySummary(serviceClient, candidateId, assessmentId, 
   }
 }
 
-// ============================================================
-// HANDLER
-// ============================================================
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     return res.status(405).json({ success: false, error: 'Method not allowed' });
@@ -283,9 +267,6 @@ export default async function handler(req, res) {
       return res.status(400).json({ success: false, error: 'Missing resultId' });
     }
 
-    // ============================================================
-    // ENFORCE SERVICE ROLE KEY
-    // ============================================================
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -301,9 +282,6 @@ export default async function handler(req, res) {
       auth: { persistSession: false, autoRefreshToken: false }
     });
 
-    // ============================================================
-    // AUTHENTICATION
-    // ============================================================
     const authHeader = req.headers.authorization || '';
     const token = authHeader.startsWith('Bearer ') ? authHeader.replace('Bearer ', '').trim() : null;
 
@@ -317,9 +295,6 @@ export default async function handler(req, res) {
       return res.status(401).json({ success: false, error: 'Unauthorized: Invalid token' });
     }
 
-    // ============================================================
-    // DIRECT RESULT LOOKUP (NO EMBEDDED JOINS)
-    // ============================================================
     const { data: result, error: resultError } = await serviceClient
       .from('assessment_results')
       .select('*')
@@ -348,9 +323,6 @@ export default async function handler(req, res) {
       });
     }
 
-    // ============================================================
-    // SIMPLIFIED CANDIDATE PROFILE LOOKUP (ID ONLY)
-    // ============================================================
     let candidateProfile = null;
     const candidateSelect = 'id, full_name, email, university, programme, graduation_year, preferred_department';
 
@@ -367,13 +339,9 @@ export default async function handler(req, res) {
 
       if (profileById) {
         candidateProfile = profileById;
-        console.log('[Assessment Report] Found candidate via candidate_profiles.id match.');
       }
     }
 
-    // ============================================================
-    // SEPARATE ASSESSMENT AND TYPE LOOKUP
-    // ============================================================
     let assessment = null;
     let assessmentType = null;
 
@@ -401,9 +369,6 @@ export default async function handler(req, res) {
       }
     }
 
-    // ============================================================
-    // BROADEN NATIONAL SERVICE DETECTION
-    // ============================================================
     const assessmentTitle = String(assessment?.title || '').toLowerCase().trim();
     const assessmentCode = String(assessmentType?.code || '').toLowerCase().trim();
     const assessmentTypeName = String(assessmentType?.name || '').toLowerCase().trim();
@@ -416,9 +381,6 @@ export default async function handler(req, res) {
       assessmentTitle.includes('nationalservice') ||
       assessmentTitle.includes('service recruitment');
 
-    // ============================================================
-    // NORMALIZE CATEGORIES & BUILD COMPLETE REPORT
-    // ============================================================
     const reportData = getReportData(result);
     const categoryScores = normalizeCategoryScores(result);
 
@@ -488,7 +450,6 @@ export default async function handler(req, res) {
       assessmentDate: result.completed_at ? new Date(result.completed_at).toLocaleDateString() : 'N/A'
     };
 
-    // BUILD THE FINAL REPORT OBJECT
     const finalReport = isNationalService
       ? {
           ...reportData,
@@ -538,10 +499,6 @@ export default async function handler(req, res) {
           supervisorImplication: result.supervisor_implication || reportData.supervisorImplication || ''
         };
 
-    // ============================================================
-    // 🟢 PHASE 6 — COMPETENCY SUMMARY (fails soft)
-    // Phase 6.5: also builds the narrative from competency scores.
-    // ============================================================
     let competencySummary = null;
     if (result.user_id && result.assessment_id && !isNationalService) {
       competencySummary = await buildCompetencySummary(
@@ -553,9 +510,6 @@ export default async function handler(req, res) {
       );
     }
 
-    // ============================================================
-    // RETURN COMPLETE RESPONSE
-    // ============================================================
     return res.status(200).json({
       success: true,
       candidate: candidateProfile,
