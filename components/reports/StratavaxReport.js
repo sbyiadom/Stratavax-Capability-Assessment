@@ -1,6 +1,9 @@
 // components/reports/StratavaxReport.js
 // Zones: Header · Snapshot · Executive Summary · Tabbed Findings · How to Read
-// Complete file with alignment polish and deduplicated cohort n= meta.
+// 2026-12-30: Adds validity banner on flagged results, duration-scaled
+//             behavioural commentary, and personalised executive summary.
+//             Removes emoji glyphs for consistency.
+
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabase/client';
 import CompetencyReport from './CompetencyReport';
@@ -18,9 +21,6 @@ import {
   toNumber,
 } from '../../utils/scoring';
 
-// ============================================================
-// FORMAT TIME HELPERS
-// ============================================================
 function formatTime(seconds) {
   if (!seconds || seconds <= 0) return '00:00:00';
   const hours = Math.floor(seconds / 3600);
@@ -37,9 +37,6 @@ function formatAvgTime(seconds) {
   return `${minutes}m ${secs}s`;
 }
 
-// ============================================================
-// EXTRACT BEHAVIORAL MATRIX
-// ============================================================
 function extractBehavioralMatrix(report) {
   if (!report) return null;
   const reportData = report.report_data || report || {};
@@ -52,6 +49,7 @@ function extractBehavioralMatrix(report) {
   const avgTimePerQuestion = totalSeconds > 0 ? formatAvgTime(totalSeconds / totalQuestions) : '0s';
   return {
     totalTime: totalDurationFormatted,
+    totalSeconds,
     avgTimePerQuestion,
     answerChanges: summary.answerChanges || 0,
     tabSwitches: summary.tabSwitches || 0,
@@ -135,9 +133,6 @@ function detectReportType(result, assessment) {
   return 'behavioral';
 }
 
-// ============================================================
-// STYLES
-// ============================================================
 const styles = {
   container: { maxWidth: '1200px', margin: '0 auto', padding: '20px', fontFamily: 'system-ui, -apple-system, sans-serif' },
   loadingContainer: { textAlign: 'center', padding: '40px', color: '#64748b' },
@@ -147,6 +142,7 @@ const styles = {
   headerMetaRow: { gridColumn: '1 / -1', display: 'flex', gap: '24px', flexWrap: 'wrap', fontSize: '12px', color: 'rgba(255,255,255,0.65)', marginTop: '8px', borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: '12px' },
   label: { opacity: 0.7, marginRight: '4px' },
   value: { fontWeight: '500' },
+  validityBanner: { background: '#fee2e2', border: '1px solid #fca5a5', color: '#991b1b', borderRadius: '12px', padding: '14px 20px', marginBottom: '16px', fontSize: '14px', lineHeight: 1.6 },
   statsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' },
   statCard: { background: 'white', padding: '20px', borderRadius: '12px', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', border: '1px solid #eef2f7', textAlign: 'center', display: 'flex', flexDirection: 'column', justifyContent: 'center' },
   statValue: { fontSize: '26px', fontWeight: '800', color: '#0b2a4e', lineHeight: 1.1 },
@@ -239,7 +235,6 @@ const styles = {
   performanceBlockBar: { height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '10px' },
   performanceBlockBarFill: { height: '100%', borderRadius: '4px', transition: 'width 0.5s ease' },
 
-  // Tab + Collapsible styles
   tabBar: { display: 'flex', gap: '4px', borderBottom: '1px solid #e2e8f0', marginBottom: '20px', flexWrap: 'wrap' },
   tabButton: (active) => ({
     padding: '10px 20px', border: 'none', background: 'transparent', cursor: 'pointer',
@@ -256,9 +251,6 @@ const styles = {
   legendBandSwatch: { display: 'inline-block', width: '16px', height: '8px', borderRadius: '4px', background: '#e0f2fe', border: '1px solid #bae6fd', marginRight: '4px', verticalAlign: 'middle' },
 };
 
-// ============================================================
-// MAIN COMPONENT
-// ============================================================
 export default function StratavaxReport({
   result,
   candidate,
@@ -276,7 +268,6 @@ export default function StratavaxReport({
 
   const reportData = result?.report_data || result || {};
 
-  // Self-assessment reflection — dedicated view, untouched
   if (reportData?.mode === 'self') {
     return (
       <SelfAssessmentReflectionView
@@ -394,6 +385,11 @@ export default function StratavaxReport({
 
   const riskLevel = safeText(resolveRiskLevel(result, reportData, reportData?.proctoring || result?.proctoring_data), 'Not available');
 
+  // 2026-12-30: validity banner trigger
+  const isFlaggedResult =
+    result?.is_valid === false ||
+    String(riskLevel || '').toLowerCase().includes('high');
+
   const candidateName = safeText(candidate?.full_name || result.candidateName || 'Candidate');
   const candidateEmail = safeText(candidate?.email || result.candidateEmail || '');
   const assessmentName = safeText(assessment?.title || result.assessmentName || 'Assessment');
@@ -444,6 +440,16 @@ export default function StratavaxReport({
       if (topWeaknesses) summary += `Development opportunities include ${topWeaknesses}. `;
     } else summary += `No major development areas were identified below the current threshold. `;
 
+    // 2026-12-30: personalise with a top-section implication
+    if (strengths[0]) {
+      const { implication } = getSectionNarratives(strengths[0].category, strengths[0].percentage);
+      if (implication) summary += `In ${strengths[0].category}, ${implication} `;
+    }
+    if (weaknesses[0] && (!strengths[0] || weaknesses[0].category !== strengths[0].category)) {
+      const { implication } = getSectionNarratives(weaknesses[0].category, weaknesses[0].percentage);
+      if (implication) summary += `For ${weaknesses[0].category}, ${implication} `;
+    }
+
     if (overallScore >= 75) summary += `This profile suggests strong potential for professional growth and increased responsibility.`;
     else if (overallScore >= 65) summary += `With targeted development and practical application, the candidate can strengthen their overall capability.`;
     else if (overallScore >= 55) summary += `Structured development and focused practice will help build a stronger foundation for professional growth.`;
@@ -468,12 +474,10 @@ export default function StratavaxReport({
   const profileShape = getProfileShape();
   const hasBothStrengthsAndDev = strengths.length > 0 && weaknesses.length > 0;
 
-  // Low-discrimination count from competencySummary
   const competencyList = result?.competencySummary?.competencies || [];
   const lowDiscriminationCompetencies = competencyList.filter(c => (c?.cohort?.discrimination || '').toLowerCase() === 'low');
   const hasLowDiscriminationNotice = lowDiscriminationCompetencies.length >= 2;
 
-  // Suggested Next Steps from weakest sections' implications
   const weakestForNextSteps = [...sortedSections].slice(0, 2);
   const synthesizedNextSteps = weakestForNextSteps.map(sec => {
     const { implication } = getSectionNarratives(sec.category, sec.percentage);
@@ -495,6 +499,7 @@ export default function StratavaxReport({
       );
     }
     const totalTime = getBehavioralValue('totalTime', '00:00:00');
+    const totalSecondsRaw = Number(behavioralMatrix?.totalSeconds || 0);
     const avgTimePerQuestion = getBehavioralValue('avgTimePerQuestion', '0s');
     const answerChanges = getBehavioralValue('answerChanges', 0);
     const tabSwitches = getBehavioralValue('tabSwitches', 0);
@@ -506,6 +511,31 @@ export default function StratavaxReport({
     const normalizedRisk = String(riskLevelValue || '').toLowerCase();
     const isHighRisk = normalizedRisk === 'high' || normalizedRisk === 'high risk';
     const isMediumRisk = normalizedRisk === 'medium' || normalizedRisk === 'medium risk';
+
+    // 2026-12-30: rate-based thresholds scaled to duration
+    const durationHours = Math.max(totalSecondsRaw / 3600, 0.25);
+    const tabSwitchesPerHour = tabSwitches / durationHours;
+    const rightClicksPerHour = rightClickAttempts / durationHours;
+
+    let tabCommentary;
+    if (tabSwitches === 0) {
+      tabCommentary = 'No tab switching detected. Candidate maintained focus on the assessment.';
+    } else if (tabSwitchesPerHour < 2) {
+      tabCommentary = `Minimal tab switching (${tabSwitches} over ${durationHours.toFixed(1)}h = ${tabSwitchesPerHour.toFixed(1)}/h). Consistent with brief distraction.`;
+    } else if (tabSwitchesPerHour < 10) {
+      tabCommentary = `Moderate tab switching (${tabSwitches} over ${durationHours.toFixed(1)}h = ${tabSwitchesPerHour.toFixed(1)}/h). Worth noting.`;
+    } else {
+      tabCommentary = `High tab switching (${tabSwitches} over ${durationHours.toFixed(1)}h = ${tabSwitchesPerHour.toFixed(1)}/h). May indicate repeated external reference.`;
+    }
+
+    let rightClickCommentary;
+    if (rightClickAttempts === 0) {
+      rightClickCommentary = 'No right-click attempts detected.';
+    } else if (rightClicksPerHour < 5) {
+      rightClickCommentary = `Some right-click attempts (${rightClickAttempts}). Typically habitual rather than intentional.`;
+    } else {
+      rightClickCommentary = `Frequent right-click attempts (${rightClickAttempts}, ${rightClicksPerHour.toFixed(1)}/h). Habitual or intentional.`;
+    }
 
     return (
       <>
@@ -543,59 +573,45 @@ export default function StratavaxReport({
           <div style={styles.commentaryMetrics}>
             <div style={styles.commentaryItem}>
               <span style={styles.commentaryLabel}>Tab Switches:</span>
-              <span style={styles.commentaryText}>
-                {tabSwitches === 0
-                  ? '✅ No tab switching detected. Candidate maintained focus on the assessment.'
-                  : tabSwitches <= 5
-                    ? `⚠️ Minimal tab switching (${tabSwitches}). Consistent with brief distraction; unlikely to affect validity.`
-                    : tabSwitches <= 20
-                      ? `⚠️ Moderate tab switching (${tabSwitches}). Worth noting, but not automatically concerning.`
-                      : `❌ High tab switching (${tabSwitches}). This may indicate repeated external reference.`}
-              </span>
+              <span style={styles.commentaryText}>{tabCommentary}</span>
             </div>
             <div style={styles.commentaryItem}>
               <span style={styles.commentaryLabel}>Violations:</span>
               <span style={styles.commentaryText}>
                 {violations === 0
-                  ? '✅ No rule violations detected. Candidate followed all assessment guidelines.'
+                  ? 'No rule violations detected. Candidate followed all assessment guidelines.'
                   : violations <= 10
-                    ? `⚠️ Minor violations (${violations}). Typically corresponds to right-click attempts or accidental keystrokes.`
+                    ? `Minor violations (${violations}). Typically corresponds to right-click attempts or accidental keystrokes.`
                     : violations <= 30
-                      ? `⚠️ Moderate violations (${violations}). Review recommended before treating the score as authoritative.`
-                      : `❌ High violations (${violations}). Assessment validity should be reviewed.`}
+                      ? `Moderate violations (${violations}). Review recommended before treating the score as authoritative.`
+                      : `High violations (${violations}). Assessment validity should be reviewed.`}
               </span>
             </div>
             <div style={styles.commentaryItem}>
               <span style={styles.commentaryLabel}>Answer Changes:</span>
               <span style={styles.commentaryText}>
                 {answerChanges === 0
-                  ? '✅ No answer changes. Candidate was confident in their responses.'
+                  ? 'No answer changes. Candidate was confident in their responses.'
                   : answerChanges <= 5
-                    ? `⚠️ Few answer changes (${answerChanges}). Normal deliberation behaviour.`
+                    ? `Few answer changes (${answerChanges}). Normal deliberation behaviour.`
                     : answerChanges <= 15
-                      ? `⚠️ Several answer changes (${answerChanges}). May indicate uncertainty on those questions.`
-                      : `❌ Many answer changes (${answerChanges}). May indicate guessing or low confidence.`}
+                      ? `Several answer changes (${answerChanges}). May indicate uncertainty on those questions.`
+                      : `Many answer changes (${answerChanges}). May indicate guessing or low confidence.`}
               </span>
             </div>
             <div style={styles.commentaryItem}>
               <span style={styles.commentaryLabel}>Copy/Paste:</span>
               <span style={styles.commentaryText}>
                 {copyPasteAttempts === 0
-                  ? '✅ No copy/paste attempts detected.'
+                  ? 'No copy/paste attempts detected.'
                   : copyPasteAttempts <= 3
-                    ? `⚠️ Few copy/paste attempts (${copyPasteAttempts}). Likely accidental.`
-                    : `❌ Repeated copy/paste attempts (${copyPasteAttempts}). Review recommended.`}
+                    ? `Few copy/paste attempts (${copyPasteAttempts}). Likely accidental.`
+                    : `Repeated copy/paste attempts (${copyPasteAttempts}). Review recommended.`}
               </span>
             </div>
             <div style={styles.commentaryItem}>
               <span style={styles.commentaryLabel}>Right-Click:</span>
-              <span style={styles.commentaryText}>
-                {rightClickAttempts === 0
-                  ? '✅ No right-click attempts detected.'
-                  : rightClickAttempts <= 10
-                    ? `⚠️ Some right-click attempts (${rightClickAttempts}). Typically habitual rather than intentional.`
-                    : `❌ Frequent right-click attempts (${rightClickAttempts}). Habitual or intentional — worth noting.`}
-              </span>
+              <span style={styles.commentaryText}>{rightClickCommentary}</span>
             </div>
           </div>
 
@@ -971,7 +987,6 @@ export default function StratavaxReport({
     <div>
       {result?.competencySummary ? (
         <>
-          {/* Legend only — n=40·cohort is shown once in the CompetencyReport header */}
           <div style={styles.cohortLegend}>
             <span><span style={styles.legendSwatch} />Candidate score</span>
             <span><span style={styles.legendBandSwatch} />Cohort range (min–max)</span>
@@ -1075,8 +1090,13 @@ export default function StratavaxReport({
         }
       `}</style>
 
-      {/* ===== INTERACTIVE (screen) ===== */}
       <div className="screen-only">
+        {isFlaggedResult && (
+          <div style={styles.validityBanner}>
+            <strong>Integrity review required.</strong> This result was flagged by proctoring (risk level: {String(riskLevel)}). Treat the score with caution and consider a retest or verification conversation before making a decision.
+          </div>
+        )}
+
         {renderHeader()}
         {renderSnapshot()}
 
@@ -1092,7 +1112,6 @@ export default function StratavaxReport({
 
         {renderExecutiveSummaryBlock()}
 
-        {/* ZONE 4 — TABBED FINDINGS */}
         <div style={styles.section}>
           <div style={styles.tabBar} role="tablist" className="no-print">
             {TABS.map(t => (
@@ -1114,7 +1133,6 @@ export default function StratavaxReport({
           {activeTab === 'behaviour' && renderBehaviourPanel()}
         </div>
 
-        {/* ZONE 5 — HOW TO READ THIS REPORT */}
         <div style={styles.collapsible}>
           <button
             type="button"
@@ -1134,8 +1152,13 @@ export default function StratavaxReport({
         </div>
       </div>
 
-      {/* ===== PRINT-ONLY MIRROR: all tabs + expanded How to Read ===== */}
       <div className="print-only" aria-hidden="true">
+        {isFlaggedResult && (
+          <div style={styles.validityBanner}>
+            <strong>Integrity review required.</strong> This result was flagged by proctoring (risk level: {String(riskLevel)}). Treat the score with caution and consider a retest or verification conversation before making a decision.
+          </div>
+        )}
+
         {renderHeader()}
         {renderSnapshot()}
         {isPerformance && (
