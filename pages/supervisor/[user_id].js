@@ -1,6 +1,5 @@
-// pages/supervisor/[user_id].js - APPROACH 1.5 + RISK LEVEL FIX
-// 2026-12-28 (G4): Mounts <AccommodationControl /> in the score panel.
-// 2026-12-29 (D1): Mounts <TrainingAssignPanel /> in the score panel.
+// pages/supervisor/[user_id].js
+// 2026-12-30: Adds validity banner for flagged results and shows elapsed time when session-left-open.
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/router";
@@ -107,10 +106,6 @@ function getToneGradient(score) {
   return "linear-gradient(135deg, #991b1b 0%, #ef4444 100%)";
 }
 
-function getToneLabel(score) {
-  return getClassificationDetailsFromPercentage(score).label;
-}
-
 function getBadgeStyle(value) {
   const text = safeText(value, "").toLowerCase();
   if (text.includes("critical") || text.includes("high")) return styles.badgeCritical;
@@ -145,7 +140,10 @@ function extractBehavioralData(report) {
   let avgTimePerQuestion = summary.avgTimePerQuestion || behavioral.avgTimePerQuestion || '0s';
 
   if (isTimeAbnormal || totalTime > MAX_REASONABLE_SECONDS) {
-    totalTimeFormatted = '> 8 hrs (session left open)';
+    // 2026-12-30: show how long the session actually ran
+    const h = Math.floor(totalTime / 3600);
+    const m = Math.floor((totalTime % 3600) / 60);
+    totalTimeFormatted = `Session left open — ${h}h ${m}m elapsed`;
     avgTimePerQuestion = 'N/A';
   }
 
@@ -387,6 +385,10 @@ export default function SupervisorUserReportPage() {
     cleanReport?.proctoring_data
   );
 
+  const isFlaggedResult =
+    cleanReport?.is_valid === false ||
+    String(riskLevel || '').toLowerCase().includes('high');
+
   const responseCount = cleanReport.responseCount || cleanReport.answered_questions || 0;
 
   const scoreColor = scoreInfo.color;
@@ -466,6 +468,12 @@ export default function SupervisorUserReportPage() {
         <div style={styles.backgroundBlobOne} />
         <div style={styles.backgroundBlobTwo} />
         <div style={styles.container}>
+          {isFlaggedResult && (
+            <div style={styles.validityBanner}>
+              <strong>Integrity review required.</strong> This result was flagged by proctoring (risk level: {String(riskLevel)}). Treat the score with caution and consider a retest or verification conversation before making a decision.
+            </div>
+          )}
+
           <header style={{ ...styles.hero, background: scoreGradient }}>
             <div style={styles.heroContent}>
               <div style={styles.heroTextBlock}>
@@ -595,6 +603,7 @@ const styles = {
   backgroundBlobOne: { position: "absolute", width: "420px", height: "420px", borderRadius: "999px", background: "rgba(20, 184, 166, 0.18)", top: "-160px", right: "-120px", filter: "blur(10px)" },
   backgroundBlobTwo: { position: "absolute", width: "360px", height: "360px", borderRadius: "999px", background: "rgba(79, 70, 229, 0.12)", bottom: "-160px", left: "-120px", filter: "blur(12px)" },
   container: { maxWidth: "1220px", margin: "0 auto", position: "relative", zIndex: 1 },
+  validityBanner: { background: "#fee2e2", border: "1px solid #fca5a5", color: "#991b1b", borderRadius: "12px", padding: "14px 20px", marginBottom: "16px", fontSize: "14px", lineHeight: 1.6 },
   hero: { borderRadius: "30px", padding: "30px", boxShadow: "0 24px 80px rgba(15, 23, 42, 0.18)", marginBottom: "20px", color: "#ffffff" },
   heroContent: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 310px", gap: "24px", alignItems: "stretch" },
   heroTextBlock: { display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "230px" },
