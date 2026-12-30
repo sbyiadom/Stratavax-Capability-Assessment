@@ -1,8 +1,7 @@
 // components/reports/StratavaxReport.js
 // Zones: Header · Snapshot · Executive Summary · Tabbed Findings · How to Read
-// 2026-12-30: Adds validity banner on flagged results, duration-scaled
-//             behavioural commentary, and personalised executive summary.
-//             Removes emoji glyphs for consistency.
+// 2026-12-30: validity banner, duration-scaled behavioural commentary,
+//             personalised executive summary, profile commentary block.
 
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../supabase/client';
@@ -14,6 +13,7 @@ import {
   getSectionDefinition,
 } from '../../utils/sectionNarratives';
 import { resolveRiskLevel } from '../../utils/resolveRiskLevel';
+import { generateProfileCommentary } from '../../utils/profileCommentary';
 import {
   getClassificationDetailsFromPercentage,
   calculateResultScore,
@@ -204,6 +204,9 @@ const styles = {
   nextStepsCard: { background: 'white', padding: '18px 22px', borderRadius: '12px', border: '1px solid #eef2f7', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', marginTop: '16px' },
   nextStepsTitle: { fontSize: '13px', fontWeight: '700', color: '#0b2a4e', margin: '0 0 10px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
   nextStepsList: { margin: 0, paddingLeft: '18px', color: '#334155', fontSize: '14px', lineHeight: 1.7 },
+  profileCommentaryCard: { background: '#f0f7ff', padding: '18px 22px', borderRadius: '12px', border: '1px solid #bfdbfe', boxShadow: '0 2px 8px rgba(0,0,0,0.05)', marginTop: '16px' },
+  profileCommentaryTitle: { fontSize: '13px', fontWeight: '700', color: '#1d4ed8', margin: '0 0 10px 0', textTransform: 'uppercase', letterSpacing: '0.04em' },
+  profileCommentaryText: { fontSize: '14px', lineHeight: 1.7, color: '#1e293b', margin: 0 },
   emptyState: { background: '#f8fafc', padding: '30px', borderRadius: '12px', textAlign: 'center', border: '1px solid #eef2f7' },
   emptyStateSub: { fontSize: '14px', color: '#64748b', marginTop: '8px' },
   behavioralSection: { marginTop: '24px', padding: '20px', background: '#f8fafc', borderRadius: '12px', border: '1px solid #e2e8f0' },
@@ -234,7 +237,6 @@ const styles = {
   performanceBlockCaption: { fontSize: '13px', color: '#64748b', marginBottom: '10px' },
   performanceBlockBar: { height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '10px' },
   performanceBlockBarFill: { height: '100%', borderRadius: '4px', transition: 'width 0.5s ease' },
-
   tabBar: { display: 'flex', gap: '4px', borderBottom: '1px solid #e2e8f0', marginBottom: '20px', flexWrap: 'wrap' },
   tabButton: (active) => ({
     padding: '10px 20px', border: 'none', background: 'transparent', cursor: 'pointer',
@@ -385,7 +387,6 @@ export default function StratavaxReport({
 
   const riskLevel = safeText(resolveRiskLevel(result, reportData, reportData?.proctoring || result?.proctoring_data), 'Not available');
 
-  // 2026-12-30: validity banner trigger
   const isFlaggedResult =
     result?.is_valid === false ||
     String(riskLevel || '').toLowerCase().includes('high');
@@ -400,6 +401,14 @@ export default function StratavaxReport({
   const isPerformance = reportType === 'performance';
 
   const narrativeSeed = `${candidate?.id || candidate?.user_id || result?.user_id || 'candidate'}:${result?.id || result?.result_id || 'result'}`;
+
+  // 2026-12-30: profile-level commentary
+  const profileCommentary = generateProfileCommentary({
+    normalizedCategoryScores,
+    competencySummary: result?.competencySummary || null,
+    overallScore,
+    candidateName,
+  });
 
   const getSectionNarratives = (sectionName, percentage) => {
     const band = getBandKey(percentage);
@@ -440,7 +449,6 @@ export default function StratavaxReport({
       if (topWeaknesses) summary += `Development opportunities include ${topWeaknesses}. `;
     } else summary += `No major development areas were identified below the current threshold. `;
 
-    // 2026-12-30: personalise with a top-section implication
     if (strengths[0]) {
       const { implication } = getSectionNarratives(strengths[0].category, strengths[0].percentage);
       if (implication) summary += `In ${strengths[0].category}, ${implication} `;
@@ -512,7 +520,6 @@ export default function StratavaxReport({
     const isHighRisk = normalizedRisk === 'high' || normalizedRisk === 'high risk';
     const isMediumRisk = normalizedRisk === 'medium' || normalizedRisk === 'medium risk';
 
-    // 2026-12-30: rate-based thresholds scaled to duration
     const durationHours = Math.max(totalSecondsRaw / 3600, 0.25);
     const tabSwitchesPerHour = tabSwitches / durationHours;
     const rightClicksPerHour = rightClickAttempts / durationHours;
@@ -946,6 +953,13 @@ export default function StratavaxReport({
       {profileShape && (
         <div style={{ ...styles.disclaimer, marginTop: '16px' }}>
           <strong>Profile shape:</strong> {profileShape.label} — {profileShape.note}. {normalizedCategoryScores.length > 0 ? `Spread of ${Math.round(Math.max(...normalizedCategoryScores.map(c => c.percentage)) - Math.min(...normalizedCategoryScores.map(c => c.percentage)))} points between highest and lowest section.` : ''}
+        </div>
+      )}
+
+      {profileCommentary && (
+        <div style={styles.profileCommentaryCard}>
+          <p style={styles.profileCommentaryTitle}>Profile commentary</p>
+          <p style={styles.profileCommentaryText}>{profileCommentary}</p>
         </div>
       )}
 
