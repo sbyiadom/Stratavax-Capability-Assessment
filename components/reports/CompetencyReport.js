@@ -1,21 +1,22 @@
 // components/reports/CompetencyReport.js
-// 2026-12-31: Implements reliability gating (word-only if low discrimination) and confidence intervals (68% range).
+// Phase 6 — Competency Reports
+// 2026-12-31: Implements reliability gating and 68% confidence intervals.
 
 import React from 'react';
 
 const CLASSIFICATION_COLORS = {
-  'Exceptional': { bg: '#ecfdf5', fg: '#0f766e', bar: '#0f766e' },
-  'Strong Performer': { bg: '#eff6ff', fg: '#2563eb', bar: '#2563eb' },
-  'Capable Contributor': { bg: '#eef2ff', fg: '#4f46e5', bar: '#4f46e5' },
-  'Developing': { bg: '#fff7ed', fg: '#d97706', bar: '#d97706' },
-  'At Risk': { bg: '#fff7ed', fg: '#ea580c', bar: '#ea580c' },
-  'High Risk': { bg: '#fef3f2', fg: '#b42318', bar: '#b42318' },
+  'Exceptional':          { bg: '#ecfdf5', fg: '#0f766e', bar: '#0f766e' },
+  'Strong Performer':     { bg: '#eff6ff', fg: '#2563eb', bar: '#2563eb' },
+  'Capable Contributor':  { bg: '#eef2ff', fg: '#4f46e5', bar: '#4f46e5' },
+  'Developing':           { bg: '#fff7ed', fg: '#d97706', bar: '#d97706' },
+  'At Risk':              { bg: '#fff7ed', fg: '#ea580c', bar: '#ea580c' },
+  'High Risk':            { bg: '#fef3f2', fg: '#b42318', bar: '#b42318' },
 };
 
 const DISCRIMINATION_UI = {
-  low: { label: 'Low discrimination', bg: '#fef3c7', fg: '#92400e', tip: 'Not separating candidates reliably — rankings suppressed.' },
+  low:      { label: 'Low discrimination',      bg: '#fef3c7', fg: '#92400e', tip: 'Not separating candidates reliably — rankings suppressed.' },
   moderate: { label: 'Moderate discrimination', bg: '#e0f2fe', fg: '#075985', tip: 'Some spread across candidates.' },
-  good: { label: 'Good discrimination', bg: '#dcfce7', fg: '#166534', tip: 'Clearly separates candidates.' },
+  good:     { label: 'Good discrimination',     bg: '#dcfce7', fg: '#166534', tip: 'Clearly separates candidates.' },
 };
 
 function safeNumber(value, fallback = 0) { const n = Number(value); return Number.isFinite(n) ? n : fallback; }
@@ -46,7 +47,8 @@ const styles = {
   discriminationTag: { display: 'inline-block', padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 600, letterSpacing: '0.02em' },
   cohortMetaText: { fontSize: '11px', color: '#94a3b8' },
   percentileTag: { display: 'inline-block', padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 700, background: '#eef2ff', color: '#4f46e5', marginLeft: '8px' },
-  ciTag: { fontSize: '11px', color: '#64748b', background: '#f8fafc', padding: '2px 6px', borderRadius: '4px', border: '1px solid #e2e8f0' },
+  ciTag: { fontSize: '11px', color: '#64748b', background: '#f8fafc', padding: '2px 6px', borderRadius: '4px', border: '1px solid #e2e8f0', marginLeft: '6px' },
+  wordOnlyBadge: { display: 'inline-block', padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 600, background: '#fef3c7', color: '#92400e', marginLeft: '8px' },
 };
 
 function SingleCompetencyRow({ competency, isLast, compact = false }) {
@@ -63,7 +65,7 @@ function SingleCompetencyRow({ competency, isLast, compact = false }) {
   const cohortMax = cohort?.max;
   const discrimination = cohort?.discrimination || null;
   const percentile = cohort?.percentile;
-  const reliable = cohort?.reliable !== false; // default true for legacy
+  const reliable = cohort?.reliable !== false;
   const ci68Low = cohort?.ci68Low;
   const ci68High = cohort?.ci68High;
 
@@ -88,7 +90,7 @@ function SingleCompetencyRow({ competency, isLast, compact = false }) {
             <span style={styles.percentileTag}>{ordinal(percentile)} percentile</span>
           )}
           {!reliable && (
-            <span style={{ ...styles.percentileTag, background: '#fef3c7', color: '#92400e' }}>Word only (unreliable)</span>
+            <span style={styles.wordOnlyBadge}>Word only (unreliable)</span>
           )}
           {classification && (
             <span style={{ ...styles.classificationBadge, background: clsStyle.bg, color: clsStyle.fg }}>{classification}</span>
