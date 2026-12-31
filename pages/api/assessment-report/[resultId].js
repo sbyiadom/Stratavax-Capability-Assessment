@@ -1,5 +1,6 @@
 // pages/api/assessment-report/[resultId].js
-// 2026-12-31: Adds confidence interval (68% range) and reliability gating flags to cohort data.
+// FINAL PRODUCTION CLEAN VERSION — with Phase 6 competency summary embedded.
+// 2026-12-31: Adds confidence interval (68% range) and reliability gating flags.
 
 import { createClient } from '@supabase/supabase-js';
 import {
@@ -32,7 +33,6 @@ function normalizeCategoryScores(result) {
       maxScore: Number(data?.maxScore || data?.maxPossible || data?.total || data?.max || 100)
     }));
   }
-
   if (Array.isArray(rawCategories)) {
     return rawCategories.map((cat) => ({
       category: cat.category || cat.name || '',
@@ -42,7 +42,6 @@ function normalizeCategoryScores(result) {
       maxScore: Number(cat.maxScore || cat.maxPossible || cat.total || cat.max || 100)
     }));
   }
-
   return [];
 }
 
@@ -120,7 +119,7 @@ async function buildCompetencySummary(serviceClient, candidateId, assessmentId, 
 
       const percentile = (cohort.length > 0 && isReliable)
         ? Math.round((cohort.filter((v) => v <= candidatePct).length / cohort.length) * 100)
-        : null; // Suppressed if unreliable
+        : null;
 
       return {
         competencyId: row.competency_id,
